@@ -66,3 +66,22 @@ resolved.
 per-change fix notes with no clear statement of what the directory is for. Open
 question (tracked in todo): is `docs/history/` the right home, and in what form.
 Status: open.
+
+### 2026-12-14 — implementer-lite (flash) lane never materialised as a subagent
+
+The lane table assigns build glue, CLI plumbing, test scaffolding, docs and
+mechanical edits to `implementer-lite` (flash). But the flash model only fires
+when a role runs as a **subagent** (`subagent_type`), and across the whole
+`poc-v1` change `implementer-lite` was delegated exactly once; slices 5 and 6
+(the CLI and the test/bench work) were produced by the run lead itself on pro
+(~$16 across the two slices), because the brief's "implement it directly, or
+delegate" always resolved to "directly". The lane table says *what* lite owns,
+not *how* it is launched, and that gap is the whole of the problem.
+
+The delegation conditions are unresolved: the owner asked what makes delegation
+mandatory, and the three candidate rules (lead = coordinator only / lead does
+the work on pro, lite is persona-only / re-scope so CLI-with-contract is
+`implementer` not `implementer-lite`) each imply a different cost model and a
+different lead brief. None was chosen. Status: **open — no rule decided; left
+as-is by the owner.** The measurable consequence for the forecast is that
+implementer-lite work is being billed on the pro lane, not flash.
