@@ -86,6 +86,17 @@ different lead brief. None was chosen. Status: **open — no rule decided; left
 as-is by the owner.** The measurable consequence for the forecast is that
 implementer-lite work is being billed on the pro lane, not flash.
 
+The whole-project measure, summed from every run's `modelUsage` (Dec 15):
+**$133.19 on deepseek-v4-pro (93.2%) vs $9.78 on deepseek-flash (6.8%)**, total
+$142.97. The 6.8% flash is almost entirely `qa` verification plus one `release`;
+all implementation work ran on pro. That is the correct split for the
+`implementer` lane (bpf/src/core/src/linux — hidden invariants, pro by design)
+and for `architect`/`reviewer` (opus by role table); the leak is the
+`implementer-lite` volume (CLI, tests, bench, docs, mechanical edits) that the
+lead did itself on pro instead of delegating to the flash lane. The owner
+flagged this as the concern that matters ("99% of the work was done by Pro").
+Status stays open with this as the measured cost of the unresolved lane rule.
+
 ### 2026-12-14 — The vendored C++ style skill never actually loaded
 
 ADR-0014 vendored the MIT `cpp-coding-standards` skill (a 22 KB digest of the
