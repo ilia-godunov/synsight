@@ -1,0 +1,56 @@
+# History — how this project got here
+
+This directory holds the record of how SynSight was set up and how it is run:
+the inception conversation, the zero-iteration notes, session handoffs, and the
+process lessons. It is a timeline with links, not a second specification — the
+authoritative documents are `SPEC.md`, the openspec specs, and the ADRs.
+
+## The files
+
+| File | What it is |
+| --- | --- |
+| [`2026-12-14-inception.md`](2026-12-14-inception.md) | The conversation that produced `SPEC.md`: the questions, the corrected source-document claims, the process-vs-product decisions. |
+| [`2026-12-14-zero-iteration-notes.md`](2026-12-14-zero-iteration-notes.md) | The zero-iteration scaffold: locked decisions, the ADR list, what was left uncommitted at the pause. |
+| [`2026-12-14-session-handoff.md`](2026-12-14-session-handoff.md) | First handoff (model switch), with the task list and environment facts. |
+| [`2026-12-14-session-handoff-2.md`](2026-12-14-session-handoff-2.md) | Second handoff (poc-v1 state at close: slices 1–4 done, 5 next). |
+| [`lessons-learned.md`](lessons-learned.md) | Process problems observed during the build, each with what it cost and where it stands. |
+
+## The timeline
+
+All dates 2026-12-14. Commits are the durable trace; this is the readable shape.
+
+1. **Inception** — two input documents (`synsight_architecture_review.md`,
+   `synsight_cli_proposal.md`), sixteen questions, the split between snapshot
+   (unprivileged) and stream (eBPF), the clock and stop-contract decisions.
+   Produced `SPEC.md` SS-1..SS-18, ADRs 0001–0013, the economics forecast
+   (`a1b1725`).
+2. **Zero iteration** — directory layout, `openspec init`, sub-agent
+   declarations, `CMakeLists.txt`, `scripts/`, `.claude/agents/`; the
+   six-role table with lanes; pre-push secret check (`bb59aae`..`53fc88d`).
+3. **C++ standard vendoring** — the MIT `cpp-coding-standards` skill vendored
+   with `PROVENANCE.md` overrides and root `.clang-tidy`; ADR-0014 (`93f47cf`,
+   `35b67f4`).
+4. **`poc-v1` change** — the first implementation change (`1766ae1`):
+   - Slice 1: BPF pipeline, pinned `vmlinux.h`, API headers (`f3e25c0`)
+   - Slice 2: core engine — tracker, queue, dispatcher, sync, UDP timer (`fbc99f5`)
+   - Slice 3: Linux snapshot backend — `SOCK_DIAG` + `/proc` (`8db25af`)
+   - Observability iteration: diagnostics sink + bounded ring, ADR-0015, SS-19 (`05d53a2`)
+   - Slice 4: Linux stream backend — BPF programs, libbpf consumer, graded attach (`2f8c1e1`)
+   - Slice 5: CLI — `check`/`snapshot`/`monitor`/`sync`, JSONL contract (`4d22717`)
+   - Slice 6: ADR-0006 invariant suite, tagged e2e, bench + NFR baseline (`4dfd659`)
+5. **Reviewer gate** — one read-only pass over the full diff: no spec/ADR/design
+   violation; three accepted gaps; findings A1–A4 recorded. A2/A4 became
+   ADR-0016 (`0b5a50e`); A3 was a comment fix (`eae7113`).
+6. **Test fixes** — two timing-flakes in the invariant suite and a residual
+   dispatcher race, fixed and proved under load (`c83e317`).
+7. **Release gate** — install rules, version 0.1.0, `scripts/build-release.sh`;
+   SS-16 link-wording fix and the GPL-2.0 licence text added (`04e979a`,
+   `cbaf12e`).
+
+## Where the live documents are
+
+- **Decisions** → `docs/adr/` (with its own [`README.md`](../adr/README.md) index)
+- **Process contract** → `AGENTS.md`, and the map in [`../process.md`](../process.md)
+- **Agent settings and limits** → `docs/agents/settings.md`, `docs/agents/learned-limits.md`
+- **Cost forecast and measured actuals** → `docs/economics/`
+- **Specification** → `SPEC.md`, `openspec/specs/`, `openspec/changes/`
