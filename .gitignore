@@ -1,0 +1,14 @@
+build/
+build-*/
+.cache/
+compile_commands.json
+*.o
+*.a
+*.so
+*.skel.h
+.vscode/
+.idea/
+*.swp
+CLAUDE.local.md
+.env
+docs/history/raw/

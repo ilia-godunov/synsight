@@ -1,0 +1,50 @@
+# SynSight
+
+`libsynsight` is a C++20 static library that reports the network connections and
+flows owned by processes, as a point-in-time snapshot and as a live event stream.
+`synsight-cli` is a diagnostic front end used to exercise and measure it.
+
+Linux is the implementation target. Windows is carried as an interface only (see
+`docs/adr/0010-windows-backend-deferred.md`).
+
+Status: pre-implementation. The agreed scope, requirements and non-goals are in
+[`SPEC.md`](SPEC.md); the capability specifications live in `openspec/` and are
+the source of truth for implementation.
+
+## Why the repository looks like this
+
+This is a teaching project for agent-driven development: the code is written by
+Claude Code under OpenSpec, and the human-visible rules, decision records and
+history are first-class artifacts rather than chat residue.
+
+- `SPEC.md` — the product agreement with the project owner.
+- `openspec/` — capability specs, changes and task files.
+- `docs/adr/` — decisions that outlive a single change.
+- `docs/economics/` — the token and time forecast, and its corrections.
+- `docs/history/` — how the project was set up and how the process works.
+- `AGENTS.md` — the contract every agent session reads first.
+
+Discovery and notification have different privilege models by design: the snapshot
+works without elevated rights, the event stream needs kernel capabilities. Neither
+needs a kernel module or a driver — the snapshot uses standard kernel interfaces, and
+the stream uses eBPF, which exists so that no kernel module has to be built or signed.
+
+## Build
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Privileged end-to-end tests need Linux capabilities on the built binaries:
+
+```sh
+scripts/apply-caps.sh build
+```
+
+## Licence
+
+User-space code is Apache-2.0. BPF programs under `bpf/` are GPL-2.0-only, because
+they use GPL-only kernel helpers. See `NOTICE` and
+`docs/adr/0002-licensing.md`.

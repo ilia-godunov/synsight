@@ -1,0 +1,21 @@
+SynSight
+Copyright 2026 Ilia Godunov
+
+This product includes software developed as part of the SynSight project.
+
+Licensing of this repository is split by artifact:
+
+  * User-space sources (library, CLI, tests, benchmarks) — Apache License 2.0,
+    see LICENSE.
+  * BPF programs under bpf/ — GNU General Public License v2.0 only. They are
+    compiled into a kernel object embedded in the library and are never linked
+    into user-space code. The GPL-2.0-only choice is required because the
+    programs use GPL-only kernel helpers (for example
+    bpf_get_current_task_btf, needed for an exact process start time).
+
+Third-party components, all dynamically linked or header-only:
+
+  * libbpf — dual licensed LGPL-2.1 OR BSD-2-Clause; used under BSD-2-Clause.
+  * libelf (elfutils) — LGPL-3.0; kept as a dynamic system dependency.
+  * zlib — zlib licence; dynamic system dependency.
+  * CLI11 — BSD-3-Clause (header-only, if used by the CLI).
