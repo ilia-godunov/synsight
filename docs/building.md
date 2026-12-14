@@ -2,7 +2,7 @@
 
 How to build `libsynsight` + `synsight-cli` and run the test suites from a
 clean checkout. Written against the state of the repository at `poc-v1`
-completion (version `0.1.0`); the tested reference is Ubuntu 24.04 on kernel
+completion; the tested reference is Ubuntu 24.04 on kernel
 `6.8.0-155-generic`, amd64.
 
 Two privilege tiers exist by design (ADR-0005, ADR-0010):
