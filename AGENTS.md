@@ -48,13 +48,18 @@ The role is derived from the artifacts touched, not from a list in a prompt. Any
 change to a tested surface means the suite runs, and running the suite while mapping
 spec scenarios to tests *is* QA.
 
-| Role | Model | Owns |
-| --- | --- | --- |
-| `architect` | pro | design decisions, spec/code contradictions, ADR drafts |
-| `implementer` | pro | code and tests for the task file |
-| `qa` | flash | running the suite, mapping scenarios to tests, evidence |
-| `reviewer` | pro | independent review of the diff against the spec |
-| `release` | flash | build/release mechanics, packaging |
+| Role | Model | Owns | Edit tools |
+| --- | --- | --- | --- |
+| `architect` | pro | design decisions, spec/code contradictions, ADRs | `docs/adr/`, `design.md` |
+| `implementer` | pro | code and tests for the task file | `bpf/`, `src/linux/`, `src/core/` |
+| `implementer-lite` | flash | build system, CLI plumbing, test scaffolding, docs, mechanical edits | everything else |
+| `qa` | flash | running the suite, mapping scenarios to tests, evidence | no |
+| `reviewer` | pro | independent review of the diff against the spec | no |
+| `release` | flash | build/release mechanics, packaging | yes |
+
+`architect` and `reviewer` deliberately stay apart: the architect may now write ADRs
+and `design.md`, but no code, and the reviewer edits nothing at all. A role that both
+designs and writes the change cannot be the one that reviews it.
 
 ## Rules
 
@@ -65,7 +70,13 @@ spec scenarios to tests *is* QA.
 - If a finding contradicts this brief or an ADR, say so with the evidence. Do not
   quietly drop it.
 - Do not edit `SPEC.md`, `openspec/specs/`, `docs/adr/` or `docs/history/` — those
-  are the orchestrator's artifacts. Report what should change instead.
+  are the orchestrator's artifacts. Report what should change instead, except in the
+  role that owns the file: `architect` writes `docs/adr/` and the change's
+  `design.md`; everything else is reported.
+- An ADR is written only after the decision is accepted, and says so in its status.
+  It is never rewritten to mean something new: add a successor and mark the old one
+  `superseded by NNNN`. The only permitted edit to an existing ADR is that status
+  line.
 - `bpf/` is GPL-2.0-only. Every new file there carries
   `// SPDX-License-Identifier: GPL-2.0-only`. Everything else carries
   `// SPDX-License-Identifier: Apache-2.0`.
