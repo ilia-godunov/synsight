@@ -17,6 +17,7 @@ add_library(synsight STATIC
   src/core/address_classifier.cpp
   src/core/bounded_event_queue.cpp
   src/core/clock.cpp
+  src/core/diagnostics_ring.cpp
   src/core/dispatcher.cpp
   src/core/monitor.cpp
   src/core/monitor_config.cpp
@@ -166,6 +167,7 @@ endfunction()
 
 synsight_add_unit_test(placeholder_test)
 synsight_add_unit_test(test_bounded_event_queue)
+synsight_add_unit_test(test_diagnostics)
 synsight_add_unit_test(test_tracker)
 synsight_add_unit_test(test_address_classifier)
 synsight_add_unit_test(test_dispatcher)

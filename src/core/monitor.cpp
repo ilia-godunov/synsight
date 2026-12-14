@@ -129,4 +129,12 @@ Stats Monitor::stats() const noexcept {
   return impl->stats();
 }
 
+std::vector<DiagnosticsRecord> Monitor::diagnostics() const {
+  ImplPtr impl = lookup(this);
+  if (!impl) {
+    return {};
+  }
+  return impl->diagnostics();
+}
+
 }  // namespace synsight

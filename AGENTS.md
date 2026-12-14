@@ -85,6 +85,27 @@ designs and writes the change cannot be the one that reviews it.
 - Public headers must not include platform headers. If you need one, the abstraction
   is in the wrong place.
 
+## Run-lead report
+
+A run that changes the tree reports four things, or the work is not done:
+
+1. **Files touched** — every path, including the ones the run did NOT touch
+   that the task implied it might.
+2. **Verification output** — the verbatim `scripts/verify.sh` result (or the
+   named validator for non-code artifacts), not a summary of it.
+3. **Evidence per task** — the green test / measurement / validator run that
+   justifies each tick in `tasks.md`.
+4. **Contradictions** — anything that disagrees with the brief, the delta
+   specs, an ADR, or this file, stated with the evidence, never quietly
+   dropped.
+
+The run reads the specification itself: `tasks.md` (the queue), the delta
+specs (the behaviour), `design.md` (the structure) and the ADRs are the source
+of truth and live in the repository. The brief is not a restatement of them —
+it carries only what a scoped session cannot recover (which change to work on,
+the state left by a previous run, boundaries not already implied by the role
+table), plus the execution mechanics above.
+
 ## C++ style
 
 C++ code follows `.claude/skills/cpp-coding-standards/SKILL.md` (a vendored,

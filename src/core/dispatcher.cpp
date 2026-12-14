@@ -38,6 +38,10 @@ void Dispatcher::join() {
   }
 }
 
+bool Dispatcher::joinable() const noexcept {
+  return thread_.joinable();
+}
+
 std::thread::id Dispatcher::thread_id() const noexcept {
   return thread_.get_id();
 }

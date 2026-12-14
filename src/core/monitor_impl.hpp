@@ -13,6 +13,8 @@
 
 #include "address_classifier.hpp"
 #include "bounded_event_queue.hpp"
+#include "diagnostics_ring.hpp"
+#include "diagnostics_trace.hpp"
 #include "dispatcher.hpp"
 #include "platform_backend.hpp"
 #include "sync_merge.hpp"
@@ -67,6 +69,11 @@ class MonitorImpl {
   // per-session components at reap, so they never decrease across sessions.
   [[nodiscard]] Stats stats() const noexcept;
 
+  // The bounded diagnostics tail (ADR-0015, design.md Decision 12): a
+  // chronological snapshot, empty when diagnostics are disabled. Safe from
+  // any thread.
+  [[nodiscard]] std::vector<DiagnosticsRecord> diagnostics() const;
+
  private:
   enum class State : std::uint8_t {
     Idle,      // no session; nothing to join
@@ -74,6 +81,7 @@ class MonitorImpl {
     Running,   // streaming
     Stopping,  // stop requested; threads winding down
     Stopped,   // all three threads finished; awaiting reap
+    Reaping,   // the reap (joins + fold + reset) is in progress outside mutex_
   };
 
   // Session bookkeeping -------------------------------------------------------
@@ -85,6 +93,13 @@ class MonitorImpl {
   void abort_session_start();
   void abort_sync_walk();
   void reap_if_stopped();
+  // Joins the three session threads (each join traced), folds the per-session
+  // counters into the monotonic totals, and drops the session objects. Runs
+  // without mutex_ held — the join trace points must not invoke the sink
+  // under the monitor mutex (design.md Decision 12) — and only the thread
+  // that claimed the session by flipping Stopped → Reaping may run it.
+  void reap_finished_session();
+  void join_session_threads();
   void reset_session_objects();
   void on_thread_finished();
   bool on_dispatcher_thread() const;
@@ -99,6 +114,12 @@ class MonitorImpl {
   void route_event(NetworkEvent event, bool from_walk);
 
   MonitorConfig config_;
+  // The diagnostics tail (design.md Decision 12): allocated once when
+  // enabled, persistent across sessions — it is the crash artifact, so a
+  // reap never touches it. Declared before backend_ so the context pointer
+  // handed to the backend outlives it.
+  std::unique_ptr<DiagnosticsRing> diagnostics_ring_;
+  DiagnosticsContext trace_context_;
   std::unique_ptr<PlatformBackend> backend_;
   AddressClassifier classifier_;
 

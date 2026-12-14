@@ -72,3 +72,24 @@ report that it did not.
 #### Scenario: Destroy joins threads
 - **WHEN** a monitor is destroyed
 - **THEN** it requests stop and joins its threads, and destroying from inside a callback violates a documented, debug-asserted precondition
+
+### Requirement: Diagnostics trace
+The system SHALL expose an opt-in structured diagnostics trace through an
+injected sink, and SHALL NOT emit any trace or incur trace overhead when the
+caller has not enabled it.
+
+#### Scenario: No trace by default
+- **WHEN** a monitor runs without a sink configured and diagnostics disabled
+- **THEN** no trace record is produced and no trace overhead is incurred
+
+#### Scenario: Trace records carry the required fields
+- **WHEN** diagnostics are enabled and a trace event occurs
+- **THEN** the record carries a process id, a thread id, a BOOTTIME timestamp, a module identifier, a function or method identifier, a severity level, and a readable description of what happened
+
+#### Scenario: Wall-clock time is derived, not stored
+- **WHEN** a consumer needs the human-readable time of a trace record
+- **THEN** it is derived from the clock anchor, never stored as a wall-clock value in the record
+
+#### Scenario: Bounded tail survives a failure
+- **WHEN** diagnostics are enabled and a failure occurs
+- **THEN** the recent trace tail is recoverable from the bounded ring buffer via `diagnostics()`, without an external sink having been attached

@@ -3,19 +3,35 @@
 
 #include <utility>
 
+#include "diagnostics_trace.hpp"
+
 namespace synsight::detail {
 
-BoundedEventQueue::BoundedEventQueue(std::size_t capacity) : capacity_(capacity) {}
+BoundedEventQueue::BoundedEventQueue(std::size_t capacity,
+                                     const DiagnosticsContext* diagnostics)
+    : capacity_(capacity), diagnostics_(diagnostics) {}
 
 bool BoundedEventQueue::try_push(NetworkEvent event) {
+  bool dropped = false;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (closed_ || queue_.size() >= capacity_) {
       // Counted exactly once, at the discard (SS-9, design.md Decision 3).
       dropped_.fetch_add(1, std::memory_order_relaxed);
-      return false;
+      dropped = true;
+    } else {
+      queue_.push_back(std::move(event));
     }
-    queue_.push_back(std::move(event));
+  }
+  if (dropped) {
+    // The trace point fires beside the counter increment, on the same path,
+    // so the two can never disagree (design.md Decision 12). One record per
+    // discard, carrying the delta. The sink is invoked outside the queue
+    // mutex.
+    SYNSIGHT_TRACE(diagnostics_, DiagnosticsSeverity::Warn, "core",
+                   "BoundedEventQueue::try_push",
+                   "event dropped from the internal queue (delta 1)");
+    return false;
   }
   ready_cv_.notify_one();
   return true;

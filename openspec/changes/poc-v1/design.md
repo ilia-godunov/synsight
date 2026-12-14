@@ -412,6 +412,150 @@ sample size) into `docs/economics/` (ADR-0006). No target values are set by this
 change (SS-17); the harness only establishes the baseline and the protocol that
 makes a later number meaningful.
 
+### 12. Observability: injected sink, structured records, bounded tail (SS-19)
+
+The why — the post-mortem gap, the rejected alternatives (bundled logger, stderr
+spam, a file the library chooses), the three-lever payment model — is ADR-0015 and
+SS-19, not this section. This section fixes the API shape and the wiring onto the
+seams that already exist. The facility lands as an iteration on top of the
+committed slices, before the next backend slice, so the test baseline stays green
+(ADR-0015).
+
+**Public types: a new `include/synsight/diagnostics.hpp`.** One domain per header
+as today — `connection.hpp` owns the data model, `error_code.hpp` the boundary
+results, so diagnostics owns its own (ADR-0014: `.hpp` + `#pragma once`, PascalCase
+types, snake_case members, no platform headers — SS-16); the umbrella
+`synsight.hpp` picks it up. It holds:
+
+- `DiagnosticsSeverity` — `enum class` over `std::uint8_t` (like the other public
+  enums), values ordered `Error < Warn < Info < Debug < Trace`; the ordering *is*
+  the threshold semantics for `min_level`.
+- `DiagnosticsRecord` — a plain aggregate in the field order SS-19 names: `pid`
+  (`std::int32_t`, matching `ProcessInstanceId::pid`), `tid` (`std::uint64_t`, the
+  OS thread id), `ts_ns` (`std::uint64_t`, BOOTTIME), `module_id` (`std::string`),
+  `function_id` (`std::string`), `severity` (`DiagnosticsSeverity`), `message`
+  (`std::string`). Every field is structured and machine-readable; the readable
+  message is carried *alongside* the structured fields, never instead of them
+  (ADR-0015). The strings are owned copies — a record in the ring never references
+  the call site's storage.
+- `DiagnosticsSink` — a class with a virtual destructor and
+  `receive(const DiagnosticsRecord&)`; the integrator implements it, the monitor
+  never owns it. `MonitorConfig` holds a non-owning `DiagnosticsSink*` that must
+  outlive the monitor; `nullptr` is the default and the literal no-op — nothing is
+  called, behaviour identical to today (ADR-0015).
+- `constexpr std::size_t default_diagnostics_ring_capacity = 512;` beside the
+  types, the same pattern as `default_queue_capacity` in `monitor_config.hpp` (512
+  sits inside ADR-0015's 256–1024 band, named now so the tests can assert the
+  tail's bounds).
+
+**The sink contract.** `receive()` may be invoked from any of the three session
+threads and from the caller's thread (lifecycle records fire on `start()`/`stop()`'s
+thread) — that is why the thread id is a record field — so the sink must be
+thread-safe. It is invoked inline at the trace point and must not block: a slow
+sink stalls the thread that traces, and for the collector that is the SS-8 failure.
+Exceptions are contained and swallowed, never propagated into a library thread —
+the same caller-code isolation the dispatcher applies to callbacks. The ring lock
+is never held across a sink call (append under the lock, sink after it), so the
+record is in the ring before the sink sees it — a hanging or throwing sink cannot
+cost the post-mortem artifact, and a sink that calls back into the monitor cannot
+deadlock. The sink is invoked only for records that pass all three gates.
+
+**Three levers, composed (ADR-0015).** `MonitorConfig` gains exactly three fields
+— `diagnostics_enabled` (`bool`, default `false`), `diagnostics_sink`
+(`DiagnosticsSink*`, default `nullptr`), `min_level` (`DiagnosticsSeverity`,
+default `Info`) — and the config is captured by value at construction, so the
+runtime gate is one branch on a cached bool:
+
+1. Compile-time: the `debug`/`trace` arms of the internal trace macro compile out
+   under `NDEBUG` (release) — those levels cost nothing, not even a branch.
+   `error`/`warn`/`info` are always compiled in.
+2. Runtime: `diagnostics_enabled`. Off, a trace point collapses to one branch on
+   the cached bool — no clock read, no ring append, no sink call (SS-19's "no
+   trace by default"). A sink configured but disabled is never called.
+3. `min_level`: records less severe than `min_level` (i.e. `severity > min_level`
+   under the Error < Warn < Info < Debug < Trace order) are dropped at the trace
+   point. A `min_level` below a compiled-out level is a no-op, per the ADR's
+   consequence: `min_level = Trace` in a release build drops nothing extra
+   because the debug/trace call sites do not exist — the runtime threshold never
+   re-pays for what the compile step removed.
+
+What the design adds to the ADR: the default `min_level = Info` keeps the tail
+useful — the ring is the post-mortem artifact, and admitting debug/trace by
+default would rotate the incident-relevant records out of it. The trace point
+evaluates in the order compiled-in → enabled → level passes, and only then reads
+the clock and builds the record, so a gated-out record costs nothing at all.
+
+**The ring and `diagnostics()`.** A fixed ring of
+`default_diagnostics_ring_capacity` records, allocated once when enabled,
+overwrite-oldest — bounded by construction (ADR-0006), and the overwrite is the
+defined tail semantics, not stream-event loss: it is deliberately *not* counted in
+`Stats`, whose counters belong to the event stream (SS-8/SS-9). Capacity is a
+fixed constant, not a config field — the three levers are the ADR's payment model.
+One mutex guards the ring, held only for the append and for a snapshot copy; a
+record is roughly a hundred bytes plus three short strings, so 512 records is tens
+of KiB. Every record that passes the gates is appended — with or without a sink —
+because the ring is the crash artifact (ADR-0015). The ring lives in core beside
+the monitor implementation; the public surface is the record types plus:
+
+`Monitor::diagnostics()` returns the tail as a `std::vector<DiagnosticsRecord>`
+snapshot, chronological order, empty when diagnostics are disabled; safe from any
+thread and consistent under the ring lock — the same snapshot discipline as
+`stats()`. Rejected: iterating the ring in place through an iterator view — user
+code would run while the ring mutex is held, stalling trace points and inviting
+re-entrancy deadlocks; the copy-once snapshot releases the lock before the caller
+sees a byte.
+
+**Clock.** `ts_ns` is `detail::boottime_now_ns()` — the existing CLOCK_BOOTTIME
+helper that is the stream's single clock domain (ADR-0003) — read at the trace
+point, after the gates pass. No REALTIME and no wall-time string in the record: a
+stored wall time reintroduces the NTP-step reordering ADR-0003 rules out.
+Consumers derive wall time from `clock_anchor()` exactly as the event stream does
+(`wall = wall_ns + (ts_ns − mono_ns)`). `pid`/`tid` come from `getpid()`/`gettid()`
+beside the clock helper — the target is Linux-only (ADR-0007), and core already
+reads the OS clock directly there, so the platform seam gains nothing for them.
+
+**Trace points: ADR-0015's list, mapped onto the existing seams — no more.** The
+module id says which side of the seam traced:
+
+- `"core"` — lifecycle: `start()`/`start_sync()` begin and outcome, `request_stop()`,
+  stop completion after the joins (info); thread start and join for the collector,
+  dispatcher and timer (info); debug-assert failures (error, traced before the
+  assert aborts — e.g. the destroy-from-inside-callback precondition of ADR-0004;
+  in release the asserts and their trace sites compile out with `NDEBUG`);
+  `dropped_internal_queue` at the discard where the counter increments (Decision
+  3's ownership-transfer point), one record per discard carrying the delta — the
+  trace fires where the counter increments, so the two can never disagree. Under
+  sustained loss that is one record per dropped event, accepted deliberately: loss
+  is exactly what an investigation needs at full fidelity, the ring is a bounded
+  tail, and `min_level` plus the non-blocking sink contract bound the cost.
+- `"linux"` — the graded attach result and the detach at session teardown (info);
+  the boundary errors at the point of determination, which are the start
+  outcomes: `BtfNotAvailable` (BTF probe) and `InsufficientPrivileges` (capability
+  check) as error, `PartialCapability` (degraded attach — the session runs,
+  Decision 10 exits 0) as warn; `dropped_os_buffer` when the backend reports a
+  non-zero lost-sample delta (Decision 3's delta semantics) — one record per read
+  with a non-zero delta, carrying the delta, never one record per lost event.
+
+`debug`/`trace` carry no assigned trace points in this slice; they exist for the
+level contract and compile out in release regardless. Rejected:
+`std::source_location` to auto-fill the function id — the call-site literal names
+the seam the record means (`"Monitor::start"`, `"attach"` at the grading point),
+and source_location's default-argument machinery through the trace macro buys only
+file:line noise the record contract does not want; a dedicated sink-delivery
+thread — a fourth thread beyond ADR-0004's model, plus a hand-off buffer whose
+policy is either unbounded (ADR-0006) or lossy for records the inline call
+delivers losslessly; `const char*` fields inside the record — the record is a
+self-contained value that lives in the ring, is copied into snapshots and is
+serialized by integrators, so it owns its strings.
+
+**The humanize tool.** `scripts/trace-humanize.py` converts a JSONL trace dump to
+human-readable wall time: one header record carrying the clock anchor, then records
+carrying `ts_ns`, mapped via `wall = wall0 + (ts_ns − mono0)` (ADR-0003). It is a
+repository script, not a library responsibility — the library never writes a file
+(ADR-0015's rejected alternative). The CLI's JSONL dump format — header record with
+anchor plus product/version/os/arch — is a slice-5 concern; this decision fixes
+only the input contract both sides share.
+
 ## Risks / Trade-offs
 
 - [Risk] The `/proc` walk dominates snapshot cost — `O(PIDs × FDs)` means

@@ -12,16 +12,21 @@
 
 namespace synsight::detail {
 
+struct DiagnosticsContext;
+
 // The single bounded FIFO of a session (design.md Decision 3): producers are
 // the collector and the UDP expiry timer, the consumer is the dispatcher.
 //
 // Bounded because ADR-0006's "no unbounded RSS growth" invariant forbids an
 // unbounded one. Loss is counted at the discard, and only there (SS-9): a
 // failed enqueue increments the dropped counter exactly once, so every
-// dropped event is counted and none is counted twice.
+// dropped event is counted and none is counted twice. The discard is also
+// where the dropped_internal_queue trace point fires (design.md Decision 12),
+// so the counter and the trace can never disagree.
 class BoundedEventQueue {
  public:
-  explicit BoundedEventQueue(std::size_t capacity);
+  explicit BoundedEventQueue(std::size_t capacity,
+                             const DiagnosticsContext* diagnostics = nullptr);
 
   BoundedEventQueue(const BoundedEventQueue&) = delete;
   BoundedEventQueue& operator=(const BoundedEventQueue&) = delete;
@@ -49,6 +54,7 @@ class BoundedEventQueue {
 
  private:
   std::size_t capacity_;
+  const DiagnosticsContext* diagnostics_;  // nullable; the discard trace point
   mutable std::mutex mutex_;
   std::condition_variable ready_cv_;
   std::deque<NetworkEvent> queue_;

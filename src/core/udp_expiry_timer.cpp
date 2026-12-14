@@ -84,4 +84,8 @@ void UdpExpiryTimer::join() {
   }
 }
 
+bool UdpExpiryTimer::joinable() const noexcept {
+  return thread_.joinable();
+}
+
 }  // namespace synsight::detail

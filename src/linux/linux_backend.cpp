@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "diagnostics_trace.hpp"
 #include "netlink_diag.hpp"
 #include "proc_walk.hpp"
 
@@ -43,36 +44,57 @@ LinuxBackend::LinuxBackend() {
 
 LinuxBackend::~LinuxBackend() = default;
 
+void LinuxBackend::set_diagnostics_context(
+    const synsight::detail::DiagnosticsContext* context) {
+  diagnostics_context_ = context;
+}
+
 synsight::ErrorCode LinuxBackend::take_snapshot(synsight::Snapshot& snapshot) {
   snapshot.clear();
-  std::lock_guard<std::mutex> lock(mutex_);
-  try {
-    if (!diag_) {
-      return synsight::ErrorCode::InsufficientPrivileges;
-    }
-    // The SOCK_DIAG dumps run first and give the connection set a common cut;
-    // /proc resolution follows (design.md Decision 4).
-    std::vector<SocketRecord> sockets = diag_->dump(Protocol::Tcp);
-    std::vector<SocketRecord> udp = diag_->dump(Protocol::Udp);
-    sockets.insert(sockets.end(), std::make_move_iterator(udp.begin()),
-                   std::make_move_iterator(udp.end()));
+  // The boundary error is determined here and traced just after the backend
+  // mutex is released: the sink is never invoked under a library lock, so a
+  // sink that calls back into the monitor (e.g. into take_snapshot) cannot
+  // deadlock (design.md Decision 12).
+  const char* boundary_error = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    try {
+      if (!diag_) {
+        // The netlink socket could not be opened at construction, so
+        // enumeration is denied outright.
+        boundary_error = "SOCK_DIAG unavailable: snapshot enumeration denied "
+                         "(InsufficientPrivileges)";
+      } else {
+        // The SOCK_DIAG dumps run first and give the connection set a common
+        // cut; /proc resolution follows (design.md Decision 4).
+        std::vector<SocketRecord> sockets = diag_->dump(Protocol::Tcp);
+        std::vector<SocketRecord> udp = diag_->dump(Protocol::Udp);
+        sockets.insert(sockets.end(), std::make_move_iterator(udp.begin()),
+                       std::make_move_iterator(udp.end()));
 
-    ProcAttribution attribution{*proc_, tick_ns_, quantum_ns_};
-    attribution.apply(sockets);
+        ProcAttribution attribution{*proc_, tick_ns_, quantum_ns_};
+        attribution.apply(sockets);
 
-    snapshot.reserve(sockets.size());
-    for (const SocketRecord& socket : sockets) {
-      snapshot.push_back(to_connection_info(socket));
+        snapshot.reserve(sockets.size());
+        for (const SocketRecord& socket : sockets) {
+          snapshot.push_back(to_connection_info(socket));
+        }
+      }
+    } catch (const DiagError&) {
+      // The only realistic dump failure on the support target is a permission
+      // denial; the frozen ErrorCode set has no operational-failure value, and
+      // returning Ok with an empty snapshot would be silent loss (SS-9's
+      // spirit: loss is never silent).
+      boundary_error = "SOCK_DIAG dump denied: snapshot abandoned (InsufficientPrivileges)";
+      snapshot.clear();
     }
-    return synsight::ErrorCode::Ok;
-  } catch (const DiagError&) {
-    // The only realistic dump failure on the support target is a permission
-    // denial; the frozen ErrorCode set has no operational-failure value, and
-    // returning Ok with an empty snapshot would be silent loss (SS-9's
-    // spirit: loss is never silent).
-    snapshot.clear();
+  }
+  if (boundary_error != nullptr) {
+    SYNSIGHT_TRACE(diagnostics_context_, DiagnosticsSeverity::Error, "linux",
+                   "LinuxBackend::take_snapshot", boundary_error);
     return synsight::ErrorCode::InsufficientPrivileges;
   }
+  return synsight::ErrorCode::Ok;
 }
 
 synsight::ErrorCode LinuxBackend::start_stream(

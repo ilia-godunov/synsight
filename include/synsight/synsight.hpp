@@ -5,6 +5,7 @@
 // #pragma once, PascalCase types, snake_case members, no platform headers).
 
 #include "synsight/connection.hpp"
+#include "synsight/diagnostics.hpp"
 #include "synsight/error_code.hpp"
 #include "synsight/monitor.hpp"
 #include "synsight/monitor_config.hpp"

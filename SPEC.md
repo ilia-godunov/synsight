@@ -123,6 +123,16 @@ Out of scope (deliberate, not deferred):
 - **SS-18** User-space code is Apache-2.0; BPF programs are GPL-2.0-only. The split
   is documented in `NOTICE` and in `docs/adr/0002-licensing.md`.
 
+### Observability
+
+- **SS-19 Diagnostics trace.** The library exposes an opt-in structured diagnostics
+  trace through an injected sink, carrying at least the process id, thread id, a
+  BOOTTIME event timestamp, a module identifier, a function/method identifier, a
+  severity level, and a readable description of what happened. The default is no
+  trace and no overhead; a bounded in-memory ring buffer holds the recent tail when
+  enabled, and the human-readable wall-clock time of an event is derived from the
+  clock anchor, never stored in the record. See `docs/adr/0015-observability.md`.
+
 ## 4. Capability map
 
 Each requirement must be covered by at least one capability spec. `openspec` change
@@ -141,6 +151,7 @@ Each requirement must be covered by at least one capability spec. `openspec` cha
 | SS-14, SS-15, SS-16 | `core-engine`, `snapshot` (platform boundary) |
 | SS-17 | measured by `bench/`, recorded in `docs/economics/` |
 | SS-18 | repository metadata, no capability |
+| SS-19 | `core-engine` |
 
 ## 5. Explicitly not promised
 

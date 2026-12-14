@@ -20,6 +20,7 @@ successor, and its status says so.
 | [0012](0012-windows-backend-deferred.md) | Windows backend deferred; no build targets | accepted |
 | [0013](0013-core-and-btf.md) | CO-RE: build once, BTF is the contract | accepted |
 | [0014](0014-cpp-coding-standard.md) | C++ style: vendored Core Guidelines skill, repository decisions win | accepted |
+| [0015](0015-observability.md) | Observability: injected diagnostics sink, structured records, bounded tail | accepted |
 
 ## Corrections to the source documents
 

@@ -3,8 +3,10 @@
 
 #include <chrono>
 #include <cstdint>
+#include <vector>
 
 #include "synsight/connection.hpp"
+#include "synsight/diagnostics.hpp"
 #include "synsight/error_code.hpp"
 #include "synsight/monitor_config.hpp"
 
@@ -99,6 +101,12 @@ class Monitor {
 
   // Monotonic counters; a call returns a consistent snapshot of them.
   [[nodiscard]] Stats stats() const noexcept;
+
+  // The bounded diagnostics tail (ADR-0015, design.md Decision 12): a
+  // chronological snapshot of the ring, empty when diagnostics are disabled.
+  // Safe from any thread; the copy happens under the ring lock and the lock
+  // is released before the caller sees a byte.
+  [[nodiscard]] std::vector<DiagnosticsRecord> diagnostics() const;
 };
 
 }  // namespace synsight

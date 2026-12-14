@@ -12,6 +12,8 @@
 
 namespace synsight::detail {
 
+struct DiagnosticsContext;
+
 // --- Internal stream records -------------------------------------------------
 //
 // The platform seam (ADR-0007, design.md Decision 1) delivers normalised
@@ -84,6 +86,13 @@ class PlatformBackend {
   // count. The delta reporting lives in the Linux backend consumer
   // (slice 4.2); the core just forwards the backend's number.
   virtual std::uint64_t dropped_os_buffer() const { return 0; }
+
+  // Observability wiring (design.md Decision 12): MonitorImpl hands the
+  // backend a pointer to its diagnostics context, so the "linux" module
+  // trace points reach the same ring and sink as the core's. The context is
+  // non-owning and outlives the backend (MonitorImpl owns both). The default
+  // is a no-op: a backend that never traces needs nothing.
+  virtual void set_diagnostics_context(const DiagnosticsContext* /*context*/) {}
 };
 
 // --- Backend construction (test seam) ----------------------------------------

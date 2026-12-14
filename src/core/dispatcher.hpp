@@ -37,6 +37,9 @@ class Dispatcher {
   // Blocks until the delivery thread has finished. Only call after start().
   void join();
 
+  // True once the delivery thread has been started and has not been joined.
+  [[nodiscard]] bool joinable() const noexcept;
+
   [[nodiscard]] std::thread::id thread_id() const noexcept;
 
   // Callback exceptions caught and contained (SS-8). Monotonic.

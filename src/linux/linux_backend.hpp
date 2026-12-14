@@ -40,6 +40,12 @@ class LinuxBackend final : public synsight::detail::PlatformBackend {
 
   void stop_stream() override {}
 
+  // Observability wiring (design.md Decision 12): the monitor's diagnostics
+  // context, so the "linux" module trace points reach the same ring and
+  // sink. The context outlives the backend (MonitorImpl owns both).
+  void set_diagnostics_context(
+      const synsight::detail::DiagnosticsContext* context) override;
+
  private:
   // take_snapshot is valid from any thread at any point of the monitor
   // lifecycle (ADR-0010); the backend serialises its netlink transport.
@@ -47,6 +53,11 @@ class LinuxBackend final : public synsight::detail::PlatformBackend {
 
   std::unique_ptr<NetlinkDiag> diag_;
   std::unique_ptr<ProcFs> proc_;
+
+  // Non-owning; set by MonitorImpl before the backend is used. The stream
+  // trace points of slice 4 (graded attach result, BtfNotAvailable,
+  // PartialCapability, dropped_os_buffer) fire through the same context.
+  const synsight::detail::DiagnosticsContext* diagnostics_context_{nullptr};
 
   // The stat clock-tick duration and the start-time quantum, derived from
   // sysconf(_SC_CLK_TCK) — never hard-coded (ADR-0003).

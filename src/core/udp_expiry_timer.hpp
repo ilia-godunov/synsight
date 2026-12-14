@@ -50,6 +50,9 @@ class UdpExpiryTimer {
   // Blocks until the timer thread has finished.
   void join();
 
+  // True once the timer thread has been started and has not been joined.
+  [[nodiscard]] bool joinable() const noexcept;
+
  private:
   void run();
 

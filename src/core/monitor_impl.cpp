@@ -15,75 +15,94 @@ namespace {
 // Decision 3, all covered by the stop contract (ADR-0004).
 constexpr int threads_per_session = 3;
 
+// The boundary result's name, for the lifecycle outcome records
+// (design.md Decision 12: the outcome carries the code as a readable string).
+const char* error_code_name(ErrorCode code) {
+  switch (code) {
+    case ErrorCode::Ok:
+      return "Ok";
+    case ErrorCode::InvalidContext:
+      return "InvalidContext";
+    case ErrorCode::Timeout:
+      return "Timeout";
+    case ErrorCode::BtfNotAvailable:
+      return "BtfNotAvailable";
+    case ErrorCode::InsufficientPrivileges:
+      return "InsufficientPrivileges";
+    case ErrorCode::PartialCapability:
+      return "PartialCapability";
+  }
+  return "unknown";
+}
+
 }  // namespace
 
 MonitorImpl::MonitorImpl(MonitorConfig config, std::unique_ptr<PlatformBackend> backend)
-    : config_(std::move(config)),
-      backend_(std::move(backend)),
-      classifier_(config_.classification_rules) {}
+    : config_(std::move(config)), backend_(std::move(backend)),
+      classifier_(config_.classification_rules) {
+  // The three levers (design.md Decision 12): the config fields are captured
+  // by value here, so the runtime gate is one branch on the cached bool. The
+  // ring is allocated once, when enabled, and survives every session.
+  trace_context_.enabled = config_.diagnostics_enabled;
+  trace_context_.min_level = config_.min_level;
+  trace_context_.sink = config_.diagnostics_sink;
+  if (trace_context_.enabled) {
+    diagnostics_ring_ = std::make_unique<DiagnosticsRing>(default_diagnostics_ring_capacity);
+    trace_context_.ring = diagnostics_ring_.get();
+  }
+  // The "linux" module reaches the same ring and sink through the seam.
+  backend_->set_diagnostics_context(&trace_context_);
+}
 
 MonitorImpl::~MonitorImpl() {
   // Destroying from inside a callback violates the documented precondition
-  // (ADR-0004); debug builds assert it.
-  assert(!on_dispatcher_thread() &&
-         "destroying a monitor from inside a callback violates the documented precondition");
+  // (ADR-0004); debug builds trace the failure (error) and then assert.
+  SYNSIGHT_DEBUG_ASSERT(&trace_context_, !on_dispatcher_thread(),
+                        "destroying a monitor from inside a callback violates the "
+                        "documented precondition");
   request_stop();
-  if (collector_.joinable()) {
-    collector_.join();
-  }
-  if (dispatcher_) {
-    dispatcher_->join();
-  }
-  if (timer_) {
-    timer_->join();
-  }
+  join_session_threads();
 }
 
 // --- Session bookkeeping -----------------------------------------------------
 
 bool MonitorImpl::begin_session() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  switch (state_) {
-    case State::Idle:
-      state_ = State::Starting;
-      return true;
-    case State::Stopped: {
-      // A finished session that was never reaped (nobody called stop()):
-      // join and fold, then begin anew.
-      if (collector_.joinable()) {
-        collector_.join();
+  std::unique_lock<std::mutex> lock(mutex_);
+  for (;;) {
+    switch (state_) {
+      case State::Idle:
+        state_ = State::Starting;
+        return true;
+      case State::Stopped: {
+        // A finished session that was never reaped (nobody called stop()):
+        // claim it (Stopped → Reaping) and reap outside the lock, because
+        // the join trace points must not invoke the sink under mutex_
+        // (design.md Decision 12).
+        state_ = State::Reaping;
+        lock.unlock();
+        reap_finished_session();
+        lock.lock();
+        state_ = State::Starting;
+        return true;
       }
-      if (dispatcher_) {
-        dispatcher_->join();
-      }
-      if (timer_) {
-        timer_->join();
-      }
-      if (queue_) {
-        dropped_internal_total_.fetch_add(queue_->dropped(), std::memory_order_relaxed);
-      }
-      if (dispatcher_) {
-        callback_exception_total_.fetch_add(dispatcher_->callback_exceptions(),
-                                            std::memory_order_relaxed);
-        for (std::size_t i = 0; i < delivered_total_.size(); ++i) {
-          delivered_total_[i].fetch_add(dispatcher_->delivered(i), std::memory_order_relaxed);
-        }
-      }
-      reset_session_objects();
-      state_ = State::Starting;
-      return true;
+      case State::Reaping:
+        // Another thread is mid-reap (stop() on a concurrent thread); wait
+        // for it to reach Idle, then take the normal path.
+        state_cv_.wait(lock, [&] { return state_ != State::Reaping; });
+        continue;
+      default:
+        // start() while a session is starting, running or stopping is outside
+        // the documented API; debug builds catch the misuse.
+        SYNSIGHT_DEBUG_ASSERT(&trace_context_, false,
+                              "start() while a session is active or stopping");
+        return false;
     }
-    default:
-      // start() while a session is starting, running or stopping is outside
-      // the documented API; debug builds catch the misuse.
-      assert(false && "start() while a session is active or stopping");
-      return false;
   }
 }
 
 void MonitorImpl::create_session_objects() {
   threads_remaining_.store(threads_per_session, std::memory_order_relaxed);
-  queue_ = std::make_unique<BoundedEventQueue>(config_.queue_capacity);
+  queue_ = std::make_unique<BoundedEventQueue>(config_.queue_capacity, &trace_context_);
   tracker_ = std::make_unique<Tracker>(config_.udp_idle_timeout);
   dispatcher_ = std::make_unique<Dispatcher>(*queue_, config_.event_callback,
                                              [this] { on_thread_finished(); });
@@ -123,9 +142,10 @@ void MonitorImpl::abort_sync_walk() {
     std::lock_guard<std::mutex> lock(mutex_);
     backend_->stop_stream();
   }
-  if (collector_.joinable()) {
-    collector_.join();  // outside the lock: the collector may touch mutex_
-  }
+  // Outside the lock: the collector may touch mutex_. Only the collector was
+  // started (the dispatcher and timer spawn after the walk), so this joins
+  // just it.
+  join_session_threads();
   {
     std::lock_guard<std::mutex> lock(mutex_);
     reset_session_objects();
@@ -134,21 +154,29 @@ void MonitorImpl::abort_sync_walk() {
 }
 
 void MonitorImpl::reap_if_stopped() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  if (state_ != State::Stopped) {
-    return;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (state_ != State::Stopped) {
+      return;
+    }
+    // Claim the reap: only this thread may touch the session objects from
+    // here on, and a concurrent begin_session() waits on the Reaping state.
+    state_ = State::Reaping;
   }
-  // All three threads have finished (see on_thread_finished), so the joins
-  // below return immediately.
-  if (collector_.joinable()) {
-    collector_.join();
+  reap_finished_session();
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    state_ = State::Idle;
   }
-  if (dispatcher_) {
-    dispatcher_->join();
-  }
-  if (timer_) {
-    timer_->join();
-  }
+  state_cv_.notify_all();
+}
+
+void MonitorImpl::reap_finished_session() {
+  // All three threads have finished (on_thread_finished flipped the state
+  // under the lock before the claim), so the joins return immediately. Runs
+  // without mutex_ held: the join trace points must not invoke the sink
+  // under the monitor mutex (design.md Decision 12).
+  join_session_threads();
   if (queue_) {
     dropped_internal_total_.fetch_add(queue_->dropped(), std::memory_order_relaxed);
   }
@@ -160,7 +188,27 @@ void MonitorImpl::reap_if_stopped() {
     }
   }
   reset_session_objects();
-  state_ = State::Idle;
+}
+
+void MonitorImpl::join_session_threads() {
+  // One record per actually-started thread; the joinable guards keep a
+  // never-started thread (abort_sync_walk joins only the collector) from
+  // producing a lying "joined" record.
+  if (collector_.joinable()) {
+    collector_.join();
+    SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core",
+                   "MonitorImpl::join_session_threads", "collector thread joined");
+  }
+  if (dispatcher_ && dispatcher_->joinable()) {
+    dispatcher_->join();
+    SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core",
+                   "MonitorImpl::join_session_threads", "dispatcher thread joined");
+  }
+  if (timer_ && timer_->joinable()) {
+    timer_->join();
+    SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core",
+                   "MonitorImpl::join_session_threads", "timer thread joined");
+  }
 }
 
 void MonitorImpl::reset_session_objects() {
@@ -258,6 +306,8 @@ void MonitorImpl::route_event(NetworkEvent event, bool from_walk) {
 // --- Session API -------------------------------------------------------------
 
 ErrorCode MonitorImpl::start() {
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::start",
+                 "start begin");
   if (!begin_session()) {
     return ErrorCode::Ok;  // misuse caught by the assert in debug builds
   }
@@ -266,6 +316,8 @@ ErrorCode MonitorImpl::start() {
   std::unique_ptr<StreamSource> source;
   ErrorCode code = backend_->start_stream(source);
   if (code != ErrorCode::Ok) {
+    SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::start",
+                   std::string("start outcome: ") + error_code_name(code));
     abort_session_start();
     return code;
   }
@@ -278,6 +330,14 @@ ErrorCode MonitorImpl::start() {
     walk_done_.store(true, std::memory_order_release);
     gate_open_ = true;
   }
+  // Thread-start records (design.md Decision 12). The traces fire outside the
+  // locked block so the sink is never invoked under mutex_.
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core",
+                 "MonitorImpl::spawn_collector", "starting collector thread");
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core",
+                 "MonitorImpl::spawn_dispatcher_and_timer", "starting dispatcher thread");
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core",
+                 "MonitorImpl::spawn_dispatcher_and_timer", "starting timer thread");
   {
     std::lock_guard<std::mutex> lock(mutex_);
     spawn_collector();
@@ -286,10 +346,14 @@ ErrorCode MonitorImpl::start() {
       state_ = State::Running;
     }
   }
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::start",
+                 "start outcome: Ok");
   return ErrorCode::Ok;
 }
 
 ErrorCode MonitorImpl::start_sync(Snapshot& snapshot) {
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::start_sync",
+                 "start_sync begin");
   if (!begin_session()) {
     return ErrorCode::Ok;
   }
@@ -301,6 +365,8 @@ ErrorCode MonitorImpl::start_sync(Snapshot& snapshot) {
   std::unique_ptr<StreamSource> source;
   ErrorCode code = backend_->start_stream(source);
   if (code != ErrorCode::Ok) {
+    SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::start_sync",
+                   std::string("start_sync outcome: ") + error_code_name(code));
     abort_session_start();
     return code;
   }
@@ -308,9 +374,13 @@ ErrorCode MonitorImpl::start_sync(Snapshot& snapshot) {
 
   // Phase 2: walk. Stream events arriving during the walk are staged by the
   // collector; the delivery gate stays closed.
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core",
+                 "MonitorImpl::spawn_collector", "starting collector thread");
   spawn_collector();
   code = backend_->take_snapshot(snapshot);
   if (code != ErrorCode::Ok) {
+    SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::start_sync",
+                   std::string("start_sync outcome: ") + error_code_name(code));
     abort_sync_walk();
     return code;
   }
@@ -344,6 +414,12 @@ ErrorCode MonitorImpl::start_sync(Snapshot& snapshot) {
   }
   staging_cv_.notify_all();
 
+  // Thread-start records; outside the locked block so the sink is never
+  // invoked under mutex_ (design.md Decision 12).
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core",
+                 "MonitorImpl::spawn_dispatcher_and_timer", "starting dispatcher thread");
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core",
+                 "MonitorImpl::spawn_dispatcher_and_timer", "starting timer thread");
   {
     std::lock_guard<std::mutex> lock(mutex_);
     spawn_dispatcher_and_timer();
@@ -351,6 +427,8 @@ ErrorCode MonitorImpl::start_sync(Snapshot& snapshot) {
       state_ = State::Running;
     }
   }
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::start_sync",
+                 "start_sync outcome: Ok");
   return ErrorCode::Ok;
 }
 
@@ -363,6 +441,11 @@ ErrorCode MonitorImpl::take_snapshot(Snapshot& snapshot) {
 }
 
 void MonitorImpl::request_stop() noexcept {
+  // Traced at entry, before the lock: the sink is never invoked under mutex_
+  // (design.md Decision 12), and a stop requested from the dispatcher thread
+  // is a legitimate call the trace must survive.
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core",
+                 "Monitor::request_stop", "stop requested");
   std::lock_guard<std::mutex> lock(mutex_);
   if (state_ != State::Starting && state_ != State::Running) {
     return;  // idempotent: a second (or later) request is a no-op
@@ -394,6 +477,8 @@ ErrorCode MonitorImpl::stop(std::chrono::milliseconds timeout) {
   }
   lock.unlock();
   reap_if_stopped();
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::stop",
+                 "stop completed; session threads joined");
   return ErrorCode::Ok;
 }
 
@@ -406,7 +491,16 @@ ErrorCode MonitorImpl::stop() {
   state_cv_.wait(lock, [&] { return state_ == State::Idle || state_ == State::Stopped; });
   lock.unlock();
   reap_if_stopped();
+  SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::stop",
+                 "stop completed; session threads joined");
   return ErrorCode::Ok;
+}
+
+std::vector<DiagnosticsRecord> MonitorImpl::diagnostics() const {
+  if (!diagnostics_ring_) {
+    return {};  // disabled: the empty tail (design.md Decision 12)
+  }
+  return diagnostics_ring_->snapshot();
 }
 
 Stats MonitorImpl::stats() const noexcept {
