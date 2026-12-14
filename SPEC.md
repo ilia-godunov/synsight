@@ -114,7 +114,10 @@ Out of scope (deliberate, not deferred):
 - **SS-15 No root requirement for the engine's tests.** All platform-independent
   logic is testable without privileges, through an injectable platform interface.
 - **SS-16 Static library.** The deliverable is a static library with no platform
-  headers in its public interface, plus the CLI. Consumers link it and nothing else.
+  headers in its public interface, plus the CLI. Consumers link `libsynsight`
+  and its system dependencies (`libbpf`, pthread); the installed headers expose
+  no platform or BPF headers, and the library carries no runtime object or
+  on-target compiler requirement.
 - **SS-17 Baselines, not gates, for the PoC.** Throughput, latency, CPU, memory and
   snapshot duration are measured and recorded on the target host; target numbers
   become acceptance gates only after the first measurements exist. See

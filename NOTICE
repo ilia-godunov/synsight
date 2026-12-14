@@ -11,7 +11,8 @@ Licensing of this repository is split by artifact:
     compiled into a kernel object embedded in the library and are never linked
     into user-space code. The GPL-2.0-only choice is required because the
     programs use GPL-only kernel helpers (for example
-    bpf_get_current_task_btf, needed for an exact process start time).
+    bpf_get_current_task_btf, needed for an exact process start time). The
+    full licence text is in COPYING.GPL-2.0.
 
 Third-party components, all dynamically linked or header-only:
 
