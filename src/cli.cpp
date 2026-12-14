@@ -851,9 +851,15 @@ HostProbe probe_host() {
   return probe;
 }
 
-// The read-only prediction of what start() would return, for the check
-// report. The library's stream_prerequisite is BTF + CAP_BPF + CAP_PERFMON;
-// a missing required tracepoint fails the attach.
+// The read-only probe verdict that check reports in place of a live start:
+// BTF presence, the capability set, and required tracepoint availability
+// (the sysctls are carried alongside in the report). It is not in general a
+// literal prediction of the ErrorCode start() will return — the two can name
+// different causes for the same host state. The library's stream_prerequisite
+// is BTF + CAP_BPF + CAP_PERFMON, and its grade_attach collapses a missing
+// required tracepoint into InsufficientPrivileges: on a host that passes
+// the earlier probes, check reports TracepointsUnavailable where start()
+// would report InsufficientPrivileges.
 std::string stream_unavailable_reason(const HostProbe& probe) {
   if (!probe.btf) {
     return "BtfNotAvailable";
