@@ -37,6 +37,21 @@ works without elevated rights, the event stream needs kernel capabilities. Neith
 needs a kernel module or a driver — the snapshot uses standard kernel interfaces, and
 the stream uses eBPF, which exists so that no kernel module has to be built or signed.
 
+## Install
+
+The fastest way to try it is the pre-built release — **Ubuntu 24.04 amd64 only**
+(built against that glibc/libbpf; it is not a static binary):
+
+```sh
+sudo apt install libbpf1
+# download synsight-cli from https://github.com/ilia-godunov/synsight/releases
+./synsight-cli --version
+```
+
+`check` and `snapshot` run unprivileged; `monitor`/`sync` need the capability
+set applied locally (see `docs/building.md` §5). For any other distro or glibc,
+build from source below.
+
 ## Build
 
 ```sh
