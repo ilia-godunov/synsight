@@ -19,6 +19,23 @@ cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Debug || fail configure
 printf '==> build\n'
 cmake --build "$BUILD_DIR" || fail build
 
+printf '==> bpf smoke compile (-target bpf)\n'
+# Standalone smoke build of bpf/*.c, independent of the CMake pipeline, so the
+# BPF compile runs as part of green (poc-v1 task 1.2, ADR-0013). The pinned
+# vmlinux.h is pulled in by the sources and compiled here too.
+bpf_clang="$(command -v clang-18 || command -v clang || true)"
+[[ -n "$bpf_clang" ]] || fail bpf-clang
+bpf_smoke="$BUILD_DIR/bpf-smoke"
+rm -rf "$bpf_smoke"
+mkdir -p "$bpf_smoke"
+shopt -s nullglob
+bpf_sources=(bpf/*.c)
+[[ ${#bpf_sources[@]} -gt 0 ]] || fail bpf-sources
+for src in "${bpf_sources[@]}"; do
+  "$bpf_clang" -target bpf -g -O2 -D__TARGET_ARCH_x86 -I"$ROOT/bpf" \
+    -c "$src" -o "$bpf_smoke/$(basename "$src" .c).o" || fail bpf-smoke
+done
+
 printf '==> test\n'
 ctest --test-dir "$BUILD_DIR" --output-on-failure || fail test
 

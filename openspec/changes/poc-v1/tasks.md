@@ -9,18 +9,24 @@ source of truth for behaviour; `design.md` for structure.
 
 ## 1. Build system and toolchain
 
-- [ ] 1.1 Add the BPF object pipeline to CMake: compile `bpf/*.c` with
+- [x] 1.1 Add the BPF object pipeline to CMake: compile `bpf/*.c` with
   clang-18 for the BPF target, generate the C skeleton with
   `bpftool gen skeleton`, and link it into `libsynsight.a` (design.md Decision 7).
   Verify: `cmake -S . -B build` then `cmake --build build` completes and the
-  generated skeleton header exists under the build tree.
-- [ ] 1.2 Record the pinned `vmlinux.h` source kernel beside the file in `bpf/`
+  generated skeleton header exists under the build tree. — Evidence: build
+  green; `build/bpf/synsight_placeholder.skel.h` generated; `ar t libsynsight.a`
+  lists the skeleton link-anchor object.
+- [x] 1.2 Record the pinned `vmlinux.h` source kernel beside the file in `bpf/`
   and add `-target bpf` smoke-build coverage to `scripts/verify.sh` (ADR-0013).
-  Verify: `scripts/verify.sh` runs the BPF compile and stays green.
-- [ ] 1.3 Ensure `scripts/apply-caps.sh` names the new binaries (`synsight-cli`,
+  Verify: `scripts/verify.sh` runs the BPF compile and stays green. — Evidence:
+  vmlinux.h pinned with 6.8.0-155-generic recorded in the file header and
+  `bpf/README.md`; verify.sh green including the "bpf smoke compile" step.
+- [x] 1.3 Ensure `scripts/apply-caps.sh` names the new binaries (`synsight-cli`,
   the e2e test binaries, the bench binary) and is invoked after every build
   (ADR-0005). Verify: after `scripts/apply-caps.sh build`, `getcap` on
-  `build/synsight-cli` shows the capability set.
+  `build/synsight-cli` shows the capability set. — Evidence: script needed no
+  change (CMake output paths match its patterns); getcap shows
+  cap_bpf,cap_perfmon,cap_net_admin,cap_dac_read_search,cap_sys_ptrace=ep.
 - [ ] 1.4 Deferred — `SYNSIGHT_FUZZ` CMake option (`-fsanitize=fuzzer,address`),
   `fuzz-smoke` target, four fuzzers (CIDR classifier, `/proc` parsers incl. comm
   with parens/spaces, JSONL serializer, ring-buffer decoder), smoke only in
@@ -29,14 +35,16 @@ source of truth for behaviour; `design.md` for structure.
 
 ## 2. Core engine (`src/core/`, `include/synsight/`)
 
-- [ ] 2.1 Public API headers per ADR-0014 and design.md Decision 2: `Monitor`,
+- [x] 2.1 Public API headers per ADR-0014 and design.md Decision 2: `Monitor`,
   `MonitorConfig`, `ProcessInstanceId` (pid + quantised `start_time_ns`),
   `ErrorCode`, the `NetworkEvent` variant family (`TcpConnectAttempt`,
   `TcpEstablished`, `TcpClose`, `UdpFlowAnnounced`, `UdpFlowExpired`), the
   `request_stop()` / `is_running()` / `stop()` lifecycle, and the clock anchor.
   `.hpp` + `#pragma once`, PascalCase types, snake_case members, no platform
   headers. Verify: compiles; root `.clang-tidy` reports no naming violations on
-  the new headers.
+  the new headers. — Evidence: headers compile with
+  `-Wall -Wextra -Wpedantic -Werror`; clang-tidy (root config, header-filter
+  on include/synsight/) reports 0 readability-identifier-naming violations.
 - [ ] 2.2 `BoundedEventQueue` with per-cause loss counters: enqueue-failure
   increments `dropped_internal_queue` at the discard, exactly once (SS-9,
   design.md Decision 3). Verify: unit test that a full queue drops-and-counts
