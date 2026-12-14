@@ -120,7 +120,7 @@ Design decisions within that surface:
   the lossy queue (Decision 5).
 - Errors versus completeness: `ErrorCode` is for session operations only.
   Per-record incompleteness is a completeness enum on the record (`AccessDenied`,
-  `process_exited`, `partial_metadata` — SS-2's reasons, plus a zero-value netns
+  `ProcessExited`, `PartialMetadata` — SS-2's reasons, plus a zero-value netns
   mark per ADR-0009), because SS-2 requires the record returned, not an error
   reported.
 - One delivery callback receives every stream event kind; it is invoked only on
@@ -222,7 +222,13 @@ The handshake has four phases:
 3. **Merge.** When the walk returns, the snapshot is installed as the
    authoritative initial state; staged events pass through the suppression pass
    and the survivors are enqueued into the bounded queue in timestamp order; the
-   gate opens.
+   gate opens. The timestamp order covers the staged batch only: a late
+   walk-window record that arrives after the merge — at most one, because the
+   collector reads one record at a time — is routed through the same suppression
+   pass and, if it survives, appended at the tail, after the surviving batch;
+   SS-6 guarantees its suppression, not a position in the sorted batch, and the
+   append is FIFO, approximating event-time order (Decision 3). The merged
+   delivery is therefore not a global timestamp sort.
 
 The merge key is the connection's instance identity: the netns pair under
 ADR-0009's equivalence rule (both fields zero in the PoC — collection is a
