@@ -116,7 +116,7 @@ Out of scope (deliberate, not deferred):
 - **SS-17 Baselines, not gates, for the PoC.** Throughput, latency, CPU, memory and
   snapshot duration are measured and recorded on the target host; target numbers
   become acceptance gates only after the first measurements exist. See
-  `docs/adr/0008-nfr-as-baseline.md`.
+  `docs/adr/0006-nfr-as-baseline.md`.
 
 ### Licensing
 
