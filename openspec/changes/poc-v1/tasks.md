@@ -226,25 +226,59 @@ document.
 
 ## 5. CLI (`src/cli.cpp`)
 
-- [ ] 5.1 `check`: read-only probes only (BTF, capability set, sysctls, tracepoint
+- [x] 5.1 `check`: read-only probes only (BTF, capability set, sysctls, tracepoint
   availability), never loads or attaches a program (SS-13, design.md Decision 10).
   Verify: `check` on this host reports the known per-subsystem support and starts
-  no session.
-- [ ] 5.2 `snapshot` command: emits the snapshot to stdout in human-readable and
+  no session. — Evidence: `cli.hermetic` green: `check` (human + JSON) reports
+  snapshot supported and the truthful stream verdict in both configurations —
+  unprivileged: `InsufficientPrivileges`; with the file-capability set (after
+  `scripts/apply-caps.sh build`): `supported:true` with all tracepoints present,
+  matching the real `monitor` attach (`Ok`) — the probe now opens read-only with
+  the effective credentials (the `access()` real-uid view falsely reported
+  `TracepointsUnavailable` for the cap-carrying binary). `strace -f -e trace=bpf`
+  over `check` logs zero `bpf()` syscalls (test_cli.sh:96-111) — no session
+  starts.
+- [x] 5.2 `snapshot` command: emits the snapshot to stdout in human-readable and
   JSONL (SS-12). Verify: `synsight-cli snapshot --json` produces valid JSONL
-  records matching the struct fields.
-- [ ] 5.3 `monitor` command: streams events to stdout, handles SIGINT via the stop
+  records matching the struct fields. — Evidence: `cli.hermetic` green:
+  `snapshot --json` against a held loopback connection is valid JSONL (`jq`),
+  every record matches the full `ConnectionInfo` field shape (16-number `bytes`
+  array, port, remote endpoint, protocol, tcp_state, process/instance,
+  netns_inode/netns_cookie, is_container, cgroup_id, is_external, completeness)
+  and the held connection is attributed with its pid and completeness 0
+  (test_cli.sh:113-165); the JsonWriter array-separator defect
+  (`"bytes":[0000000000000000]`, not valid JSON) is fixed.
+- [x] 5.3 `monitor` command: streams events to stdout, handles SIGINT via the stop
   contract (SS-12, ADR-0004). Verify: a short `monitor` run under load emits
-  events and exits with code 0.
-- [ ] 5.4 `sync` command: `start_sync()` plus an agreement report — every event
+  events and exits with code 0. — Evidence: `test_cli_privileged.sh` green
+  (after `scripts/apply-caps.sh build`): `monitor --duration 4 --json
+  --no-trace` under hermetic loopback load exits 0 with a header record, events
+  emitted including a `TcpEstablished` for the load connection carrying
+  `ts_ns`/`wall_ts_ns`, and a stats record (test_cli_privileged.sh:52-76);
+  human-mode `monitor` under load also renders the wall-timestamped event lines
+  and exits 0.
+- [x] 5.4 `sync` command: `start_sync()` plus an agreement report — every event
   checked against the snapshot under the suppression rule, identity agreement
   per record (SS-6, ADR-0009, design.md Decision 10). Verify: `sync` reports
-  agreement on a quiet host.
-- [ ] 5.5 Output contract: machine data on stdout, diagnostics on stderr, JSONL
+  agreement on a quiet host. — Evidence: `test_cli_privileged.sh` green:
+  `sync --window 3 --json --no-trace` on a quiet host exits 0 with
+  `sync_report.agreement == true`, every event record carries a `sync_check`
+  with suppression `consistent` and an identity verdict, and a stats record
+  follows (test_cli_privileged.sh:112-129).
+- [x] 5.5 Output contract: machine data on stdout, diagnostics on stderr, JSONL
   carries `ts_ns`, derived `wall_ts_ns` and the clock anchor; exit codes 0/1/2/3
   and `PartialCapability` start exits 0 with a stderr diagnostic (SS-12,
   ADR-0003, design.md Decision 10). Verify: scripted exit-code checks for the
-  documented outcomes.
+  documented outcomes. — Evidence: scripted exit-code checks green — 0
+  (`--version`, `--help`, `check`, `snapshot`, privileged `monitor`/`sync`), 1
+  (trace-file I/O error, test_cli.sh:182-183), 2 (usage errors,
+  test_cli.sh:45-62), 3 (unprivileged `monitor`/`sync` refused with
+  `InsufficientPrivileges` on stderr and empty stdout — the verify.sh default
+  state); JSONL carries the header clock anchor (mono_ns/wall_ns) and per-event
+  `ts_ns` + derived `wall_ts_ns` (test_cli_privileged.sh:59-76); the Decision 12
+  trace dump passes `scripts/trace-humanize.py` (test_cli_privileged.sh:78-105);
+  the `format_wall_ns` truncation (snprintf needing up to 77 bytes into a
+  40-byte buffer) is fixed — the build is clean of `-Wformat-truncation`.
 
 ## 6. Tests
 

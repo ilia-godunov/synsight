@@ -141,9 +141,11 @@ target_include_directories(synsight PRIVATE
 # part of the default build so the pipeline runs on every `cmake --build`.
 add_custom_target(bpf ALL DEPENDS ${SYNSIGHT_BPF_SKELETONS})
 
-# CLI front end (placeholder).
+# CLI front end (poc-v1 slice 5): check, snapshot, monitor, sync — a thin
+# adapter over the public API (SS-12, SS-13, design.md Decision 10).
 add_executable(synsight-cli src/cli.cpp)
 target_link_libraries(synsight-cli PRIVATE synsight)
+target_compile_options(synsight-cli PRIVATE -Wall -Wextra -Wpedantic)
 
 # Tests. Unit tests are hermetic and need no privileges (SS-15, ADR-0007):
 # they run the core against a fake PlatformBackend, with no kernel and no
@@ -214,3 +216,15 @@ synsight_add_unit_test(test_stream_event_decode)
 synsight_add_unit_test(test_partial_capability_session)
 synsight_add_e2e_test(test_snapshot_e2e)
 synsight_add_privileged_e2e_test(test_stream_e2e)
+
+# CLI test scripts (poc-v1 slice 5). The hermetic one runs in the default
+# suite without capabilities; the privileged one needs the capability set
+# (ADR-0005) and is registered but excluded from the default run, like the
+# privileged e2e tests — the tagged-suite mechanism arrives with task 6.2.
+add_test(NAME cli.hermetic
+  COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_cli.sh
+          $<TARGET_FILE:synsight-cli>)
+add_test(NAME cli.privileged
+  COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_cli_privileged.sh
+          $<TARGET_FILE:synsight-cli>)
+set_tests_properties(cli.privileged PROPERTIES DISABLED TRUE LABELS e2e)
