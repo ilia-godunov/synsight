@@ -13,12 +13,31 @@ endif()
 # Static library — platform-independent engine, plus the embedded BPF skeleton
 # (BPF object pipeline below, design.md Decision 7 / ADR-0013).
 add_library(synsight STATIC
+  src/core/address_classifier.cpp
+  src/core/bounded_event_queue.cpp
+  src/core/clock.cpp
+  src/core/dispatcher.cpp
+  src/core/monitor.cpp
+  src/core/monitor_config.cpp
+  src/core/monitor_impl.cpp
+  src/core/platform_backend.cpp
   src/core/placeholder.cpp
+  src/core/sync_merge.cpp
+  src/core/tracker.cpp
+  src/core/udp_expiry_timer.cpp
 )
 target_include_directories(synsight PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
+target_include_directories(synsight PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core
+)
 target_compile_options(synsight PRIVATE -Wall -Wextra -Wpedantic)
+
+# The engine runs session threads (collector, dispatcher, timer); consumers
+# of the static library need the threading runtime too.
+find_package(Threads REQUIRED)
+target_link_libraries(synsight PUBLIC Threads::Threads)
 
 # --- BPF object pipeline (design.md Decision 7; ADR-0002, ADR-0013) ---------
 # bpf/*.c (GPL-2.0-only C) is compiled by clang-18 for the BPF target; bpftool
@@ -107,8 +126,27 @@ add_custom_target(bpf ALL DEPENDS ${SYNSIGHT_BPF_SKELETONS})
 add_executable(synsight-cli src/cli.cpp)
 target_link_libraries(synsight-cli PRIVATE synsight)
 
-# Tests. Unit tests are hermetic and need no privileges.
+# Tests. Unit tests are hermetic and need no privileges (SS-15, ADR-0007):
+# they run the core against a fake PlatformBackend, with no kernel and no
+# capabilities.
 enable_testing()
-add_executable(placeholder_test tests/unit/placeholder_test.cpp)
-target_link_libraries(placeholder_test PRIVATE synsight)
-add_test(NAME unit.placeholder COMMAND placeholder_test)
+
+# One executable per test file, registered as unit.<name>.
+function(synsight_add_unit_test name)
+  add_executable(${name} tests/unit/${name}.cpp)
+  target_link_libraries(${name} PRIVATE synsight)
+  target_include_directories(${name} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit
+  )
+  add_test(NAME unit.${name} COMMAND ${name})
+endfunction()
+
+synsight_add_unit_test(placeholder_test)
+synsight_add_unit_test(test_bounded_event_queue)
+synsight_add_unit_test(test_tracker)
+synsight_add_unit_test(test_address_classifier)
+synsight_add_unit_test(test_dispatcher)
+synsight_add_unit_test(test_udp_expiry_timer)
+synsight_add_unit_test(test_monitor_lifecycle)
+synsight_add_unit_test(test_initial_sync)

@@ -45,34 +45,73 @@ source of truth for behaviour; `design.md` for structure.
   the new headers. — Evidence: headers compile with
   `-Wall -Wextra -Wpedantic -Werror`; clang-tidy (root config, header-filter
   on include/synsight/) reports 0 readability-identifier-naming violations.
-- [ ] 2.2 `BoundedEventQueue` with per-cause loss counters: enqueue-failure
+- [x] 2.2 `BoundedEventQueue` with per-cause loss counters: enqueue-failure
   increments `dropped_internal_queue` at the discard, exactly once (SS-9,
   design.md Decision 3). Verify: unit test that a full queue drops-and-counts
-  each overflow exactly once.
-- [ ] 2.3 TCP lifecycle tracker and UDP flow table in the core tracker; flow key
+  each overflow exactly once. — Evidence: `unit.test_bounded_event_queue`
+  green; fills a capacity-3 queue with 7 pushes → dropped == 4, survivors are
+  the first 3, counter unchanged by pops; after close() every push counts;
+  concurrent 4×500 push invariant `delivered + dropped == total` holds.
+- [x] 2.3 TCP lifecycle tracker and UDP flow table in the core tracker; flow key
   `(ProcessInstanceId, family, local, remote)`, announce once, silent refresh
   (SS-3, SS-4, design.md Decision 8). Verify: unit tests for announce-once,
-  silent refresh, and PID-reuse producing a distinct flow.
-- [ ] 2.4 Address classifier: ordered `(prefix, force_in | force_out)` rules over
+  silent refresh, and PID-reuse producing a distinct flow. — Evidence:
+  `unit.test_tracker` green; TCP attempt→established→close in order, repeated
+  established dropped, close always emitted; first datagram announces, further
+  datagrams are silent (flow count stays 1), deadline follows the last
+  activity; same pid with a different start time and different remotes each
+  produce a distinct announced flow; min-heap pops in deadline order.
+- [x] 2.4 Address classifier: ordered `(prefix, force_in | force_out)` rules over
   the documented default categories; IPv4-mapped IPv6 classified as IPv4
   (SS-7, design.md Decision 9). Verify: unit tests for every default category and
-  both force directions.
-- [ ] 2.5 Dispatcher: single callback thread, callback exceptions caught and
+  both force directions. — Evidence: `unit.test_address_classifier` green;
+  every default category asserted internal (IPv4 and IPv6, including range
+  boundaries like 172.32.0.1 and fe00::1 external), public unicast external;
+  `force_in` on a public /32, `force_out` on 10/8 and fc00::/7, and
+  first-match-wins on overlapping rules; ::ffff:a.b.c.d classified as its
+  IPv4 equivalent, including under a forced rule.
+- [x] 2.5 Dispatcher: single callback thread, callback exceptions caught and
   counted, session continues (SS-8, design.md Decision 3). Verify: unit test that
-  a throwing callback is counted and does not stop delivery.
-- [ ] 2.6 UDP expiry timer thread with a min-heap of BOOTTIME deadlines; expiry
+  a throwing callback is counted and does not stop delivery. — Evidence:
+  `unit.test_dispatcher` green; a callback that throws on its second of four
+  invocations yields `callback_exceptions == 1`, the other three events are
+  delivered afterwards (session continues), all four reached the callback
+  (`delivered == 4`), and every invocation ran on the one dispatcher thread id.
+- [x] 2.6 UDP expiry timer thread with a min-heap of BOOTTIME deadlines; expiry
   timestamped at the deadline; no flush on stop (SS-4, ADR-0008). Verify: unit
   test that an expired flow is delivered with the deadline timestamp and that a
-  still-active flow is not emitted on stop.
-- [ ] 2.7 Lifecycle: `request_stop()` idempotent and async, `stop(timeout)`
+  still-active flow is not emitted on stop. — Evidence: `unit.test_udp_expiry_timer`
+  green against an injected BOOTTIME clock (no real sleeps); a flow expiring
+  with the timer waking late (deadline 2.0 s, wake 2.5 s) is delivered with
+  `ts == 2.0 s` exactly; a still-active flow (and even a just-passed deadline)
+  is not emitted after `request_stop()` — the drained queue holds no expiry;
+  three flows expire in one wake, in deadline order; stop-before-start emits
+  nothing.
+- [x] 2.7 Lifecycle: `request_stop()` idempotent and async, `stop(timeout)`
   completes or reports `Timeout`, `InvalidContext` only from the dispatcher
   thread, destructor requests stop and joins (SS-11, ADR-0004). Verify: unit
-  tests for each outcome including the dispatcher-thread case.
-- [ ] 2.8 Initial-synchronisation merge: attach → walk → stage in a grow-only
+  tests for each outcome including the dispatcher-thread case. — Evidence:
+  `unit.test_monitor_lifecycle` green; `request_stop()` called twice from the
+  main thread, then `stop(2s) → Ok`, `is_running()` false; a fake source held
+  in flight after close makes `stop(50ms) → Timeout` with `is_running()` still
+  true (stopping state), then `stop(2s) → Ok` after release; inside the
+  callback both `stop(10ms)` and `stop()` return `InvalidContext` immediately
+  (no deadlock), the callback's `request_stop()` ends the session with
+  `callback_exceptions == 0`; a monitor destroyed with a running session
+  requests stop and joins (test process exits cleanly, channel closed);
+  restart after stop works and delivered counters stay monotonic.
+- [x] 2.8 Initial-synchronisation merge: attach → walk → stage in a grow-only
   buffer → state-based suppression keyed on instance identity → gate open
   (SS-6, design.md Decision 5). Verify: hermetic tests with a fake backend that
   script open/close during the walk and PID reuse at the boundary — no duplicate,
-  no missed transition.
+  no missed transition. — Evidence: `unit.test_initial_sync` green; the walk
+  script replays a snapshot-established connection's attempt+established (both
+  suppressed), an attempted-only connection's established (survives — state-based
+  rule), a connection opened and closed entirely inside the walk (all three
+  transitions survive in order), a snapshot flow's announce (suppressed), and
+  the same pid with a different start time (survives): exactly five events, in
+  timestamp order, nothing else after `stop()`; a separate test shows
+  `take_snapshot()` output is identical before/during/after a session.
 
 ## 3. Linux backend — snapshot (`src/linux/`)
 
