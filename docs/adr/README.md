@@ -19,6 +19,7 @@ successor, and its status says so.
 | [0011](0011-document-layers.md) | Three document layers, and what belongs in each | accepted |
 | [0012](0012-windows-backend-deferred.md) | Windows backend deferred; no build targets | accepted |
 | [0013](0013-core-and-btf.md) | CO-RE: build once, BTF is the contract | accepted |
+| [0014](0014-cpp-coding-standard.md) | C++ style: vendored Core Guidelines skill, repository decisions win | accepted |
 
 ## Corrections to the source documents
 
