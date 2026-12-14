@@ -1,0 +1,149 @@
+# Tasks: PoC v1
+
+Work queue for the `poc-v1` change. Each task names its verification. Lane
+assignment follows `AGENTS.md` by path: `bpf/`, `src/linux/`, `src/core/` go to
+the strong (`implementer`) lane; build glue, CLI plumbing, test scaffolding and
+mechanical edits to `implementer-lite`. A task that mixes lanes is split at the
+boundary, not handed whole to the higher lane. The `openspec` delta specs are the
+source of truth for behaviour; `design.md` for structure.
+
+## 1. Build system and toolchain
+
+- [ ] 1.1 Add the BPF object pipeline to CMake: compile `bpf/*.c` with
+  clang-18 for the BPF target, generate the C skeleton with
+  `bpftool gen skeleton`, and link it into `libsynsight.a` (design.md Decision 7).
+  Verify: `cmake -S . -B build` then `cmake --build build` completes and the
+  generated skeleton header exists under the build tree.
+- [ ] 1.2 Record the pinned `vmlinux.h` source kernel beside the file in `bpf/`
+  and add `-target bpf` smoke-build coverage to `scripts/verify.sh` (ADR-0013).
+  Verify: `scripts/verify.sh` runs the BPF compile and stays green.
+- [ ] 1.3 Ensure `scripts/apply-caps.sh` names the new binaries (`synsight-cli`,
+  the e2e test binaries, the bench binary) and is invoked after every build
+  (ADR-0005). Verify: after `scripts/apply-caps.sh build`, `getcap` on
+  `build/synsight-cli` shows the capability set.
+- [ ] 1.4 Deferred — `SYNSIGHT_FUZZ` CMake option (`-fsanitize=fuzzer,address`),
+  `fuzz-smoke` target, four fuzzers (CIDR classifier, `/proc` parsers incl. comm
+  with parens/spaces, JSONL serializer, ring-buffer decoder), smoke only in
+  `verify.sh`. Do not implement in this change; the option is reserved
+  (proposal.md §Impact). Verify: nothing to run — record the deferral and move on.
+
+## 2. Core engine (`src/core/`, `include/synsight/`)
+
+- [ ] 2.1 Public API headers per ADR-0014 and design.md Decision 2: `Monitor`,
+  `MonitorConfig`, `ProcessInstanceId` (pid + quantised `start_time_ns`),
+  `ErrorCode`, the `NetworkEvent` variant family (`TcpConnectAttempt`,
+  `TcpEstablished`, `TcpClose`, `UdpFlowAnnounced`, `UdpFlowExpired`), the
+  `request_stop()` / `is_running()` / `stop()` lifecycle, and the clock anchor.
+  `.hpp` + `#pragma once`, PascalCase types, snake_case members, no platform
+  headers. Verify: compiles; root `.clang-tidy` reports no naming violations on
+  the new headers.
+- [ ] 2.2 `BoundedEventQueue` with per-cause loss counters: enqueue-failure
+  increments `dropped_internal_queue` at the discard, exactly once (SS-9,
+  design.md Decision 3). Verify: unit test that a full queue drops-and-counts
+  each overflow exactly once.
+- [ ] 2.3 TCP lifecycle tracker and UDP flow table in the core tracker; flow key
+  `(ProcessInstanceId, family, local, remote)`, announce once, silent refresh
+  (SS-3, SS-4, design.md Decision 8). Verify: unit tests for announce-once,
+  silent refresh, and PID-reuse producing a distinct flow.
+- [ ] 2.4 Address classifier: ordered `(prefix, force_in | force_out)` rules over
+  the documented default categories; IPv4-mapped IPv6 classified as IPv4
+  (SS-7, design.md Decision 9). Verify: unit tests for every default category and
+  both force directions.
+- [ ] 2.5 Dispatcher: single callback thread, callback exceptions caught and
+  counted, session continues (SS-8, design.md Decision 3). Verify: unit test that
+  a throwing callback is counted and does not stop delivery.
+- [ ] 2.6 UDP expiry timer thread with a min-heap of BOOTTIME deadlines; expiry
+  timestamped at the deadline; no flush on stop (SS-4, ADR-0008). Verify: unit
+  test that an expired flow is delivered with the deadline timestamp and that a
+  still-active flow is not emitted on stop.
+- [ ] 2.7 Lifecycle: `request_stop()` idempotent and async, `stop(timeout)`
+  completes or reports `Timeout`, `InvalidContext` only from the dispatcher
+  thread, destructor requests stop and joins (SS-11, ADR-0004). Verify: unit
+  tests for each outcome including the dispatcher-thread case.
+- [ ] 2.8 Initial-synchronisation merge: attach → walk → stage in a grow-only
+  buffer → state-based suppression keyed on instance identity → gate open
+  (SS-6, design.md Decision 5). Verify: hermetic tests with a fake backend that
+  script open/close during the walk and PID reuse at the boundary — no duplicate,
+  no missed transition.
+
+## 3. Linux backend — snapshot (`src/linux/`)
+
+- [ ] 3.1 `SOCK_DIAG` dump of the socket table with TCP state and connected-UDP
+  selection (non-zero remote endpoint), no eBPF (SS-1, ADR-0010). Verify: unit
+  test against a canned netlink reply; e2e test enumerates real sockets.
+- [ ] 3.2 `/proc` walk: `inode → PID` mapping from `/proc/[pid]/fd/*` symlinks,
+  path via `readlink /proc/[pid]/exe`, short name from basename (SS-5,
+  design.md Decision 4). Verify: unit test on a fixture `/proc` tree.
+- [ ] 3.3 Completeness marks per record: `AccessDenied`, `process_exited`,
+  `partial_metadata`; no record dropped on enrichment failure (SS-2). Verify:
+  unit test each reason; e2e confirms an unreadable path still yields a record.
+- [ ] 3.4 `take_snapshot()` wiring: valid before/during/after a session, consults
+  only the backend, identical with or without a monitor (SS-1, ADR-0010,
+  design.md Decision 2). Verify: unit test that snapshot output is unaffected by
+  session state.
+
+## 4. Linux backend — stream (`bpf/`, `src/linux/`)
+
+- [ ] 4.1 BPF programs: TCP `inet_sock_set_state` tracepoint (attempt at
+  `SYN_SENT`, established, close), UDP `udp_sendmsg` fentry with
+  kprobe-by-symbol fallback, `sched_process_exec` / `sched_process_exit`
+  tracepoints; outbound-only filter via `SYN_SENT` (SS-3, ADR-0013,
+  design.md Decisions 6/7). GPL-2.0-only SPDX on every file. Verify:
+  `clang -target bpf` compiles; skeleton generates.
+- [ ] 4.2 libbpf consumer with a perf buffer; `dropped_os_buffer` reported as the
+  delta of the perf-buffer lost counter, not the absolute (SS-9, design.md
+  Decision 7). Verify: unit test on the delta computation; e2e exercises the
+  load path.
+- [ ] 4.3 Graded attach: fentry primary, kprobe fallback, `PartialCapability` on
+  UDP attach failure, `BtfNotAvailable` when BTF is absent, `InsufficientPrivileges`
+  without the capability set (ADR-0013, SPEC §7). Verify: `check` reports the
+  taken path; e2e runs degraded under partial capability.
+- [ ] 4.4 Stream-side attribution: `(pid, start_boottime)` identity in the event,
+  path/short-name from the exec-tracepoint cache with an exit grace window, `/proc`
+  fallback for pre-existing processes, completeness mark when both fail (SS-5,
+  design.md Decision 6). Verify: e2e test for a short-lived process whose event
+  outlives it.
+
+## 5. CLI (`src/cli.cpp`)
+
+- [ ] 5.1 `check`: read-only probes only (BTF, capability set, sysctls, tracepoint
+  availability), never loads or attaches a program (SS-13, design.md Decision 10).
+  Verify: `check` on this host reports the known per-subsystem support and starts
+  no session.
+- [ ] 5.2 `snapshot` command: emits the snapshot to stdout in human-readable and
+  JSONL (SS-12). Verify: `synsight-cli snapshot --json` produces valid JSONL
+  records matching the struct fields.
+- [ ] 5.3 `monitor` command: streams events to stdout, handles SIGINT via the stop
+  contract (SS-12, ADR-0004). Verify: a short `monitor` run under load emits
+  events and exits with code 0.
+- [ ] 5.4 `sync` command: `start_sync()` plus an agreement report — every event
+  checked against the snapshot under the suppression rule, identity agreement
+  per record (SS-6, ADR-0009, design.md Decision 10). Verify: `sync` reports
+  agreement on a quiet host.
+- [ ] 5.5 Output contract: machine data on stdout, diagnostics on stderr, JSONL
+  carries `ts_ns`, derived `wall_ts_ns` and the clock anchor; exit codes 0/1/2/3
+  and `PartialCapability` start exits 0 with a stderr diagnostic (SS-12,
+  ADR-0003, design.md Decision 10). Verify: scripted exit-code checks for the
+  documented outcomes.
+
+## 6. Tests
+
+- [ ] 6.1 Hermetic unit suite over the fake backend: the core invariants of
+  ADR-0006 (no unbounded RSS, loss counted exactly once, snapshot always
+  terminates coherently, no duplicate/missed transition across sync) run with no
+  privileges (SS-15, ADR-0007). Verify: `ctest --test-dir build` green without
+  capabilities.
+- [ ] 6.2 Capability-tagged e2e suite for the real backend, excluded from the
+  default run (ADR-0005). Verify: `scripts/apply-caps.sh build` then the tagged
+  suite runs green.
+
+## 7. Bench and NFR baseline
+
+- [ ] 7.1 Load generator with known synthetic outbound TCP/UDP counts, whose own
+  record count reconciles with delivered + dropped (ADR-0006). Verify: a generator
+  run reports the reconciliation and it balances.
+- [ ] 7.2 NFR measurement harness sampling the six metrics over defined windows,
+  writing its protocol (start/stop instants, filters, generator, host state,
+  sample size) into `docs/economics/` alongside the numbers (ADR-0006, SS-17).
+  Verify: a run produces both the numbers and the protocol file; no target values
+  are asserted.

@@ -1,0 +1,468 @@
+# Design: PoC v1 — snapshot, event stream, and the CLI that proves them
+
+## Context
+
+The zero iteration delivered the scaffold, the agreement (`SPEC.md` SS-1..SS-18)
+and the decision records (`docs/adr/0001..0014`); this change is the first code
+that realises them. `openspec/specs/` is empty, so all eight capability specs are
+new (proposal.md §Capabilities) and every choice below shapes the behaviour layer
+for the first time — there is no legacy API to carry.
+
+Current tree state: `include/synsight/` holds only `version.hpp`, `src/core/` a
+placeholder TU, `src/linux/` and `bpf/` are empty, and CMake builds a placeholder
+static library, CLI and test. Everything described here is greenfield within those
+directories. Why this change exists is proposal.md's job; this document records
+only how it is built.
+
+Constraints that shape the approach (established in the ADRs, referenced
+throughout and not re-argued here):
+
+- One host, Ubuntu 24.04 / kernel 6.8, Linux-only target (ADR-0007); the platform
+  seam must earn its keep through the fake backend, not a second OS
+  (ADR-0007, ADR-0012).
+- Two privilege states and nothing in between: unprivileged snapshot,
+  capability-gated stream (ADR-0005, SPEC §7). Discovery must not depend on the
+  stream (ADR-0010).
+- BTF is the delivery contract; CO-RE with a pinned `vmlinux.h` and graded attach
+  (ADR-0013).
+- One clock domain, BOOTTIME, with a 10 ms start-time quantum and a wall anchor
+  (ADR-0003).
+- The stop contract is asynchronous primitives plus a synchronous helper
+  (ADR-0004).
+- The PoC is accepted on functional invariants, not on the paper NFR numbers
+  (ADR-0006, SS-17).
+- C++ style per ADR-0014: PascalCase types, snake_case methods/members,
+  `.hpp` + `#pragma once`, `ErrorCode` at the boundary, no platform headers in
+  public headers (AGENTS.md).
+
+## Goals / Non-Goals
+
+Design-level goals:
+
+- One engine, two consumers: the core is provable without privileges through the
+  fake backend (SS-15), and the Linux backend is a client of the seam, not its
+  definition.
+- The snapshot and the stream are mechanically comparable — the `sync` command's
+  agreement check is a first-class design outcome, not a test add-on
+  (ADR-0009 exists to make this comparison possible).
+- Loss is never silent (SS-9), and snapshot records are structurally incapable of
+  being lost (SS-2).
+- The privilege split is preserved end to end: `take_snapshot()` works identically
+  with and without a session, and the stream degrades the way ADR-0013 grades it.
+- Every functional invariant of ADR-0006 is testable either hermetically (fake
+  backend) or in the capability-tagged e2e suite (ADR-0005).
+
+Non-goals:
+
+- Container network-namespace collection. The data model reserves the fields
+  (`netns_inode`, `netns_cookie` per ADR-0009; `cgroup_id` per SPEC §5),
+  zero-filled in the PoC; collection across namespaces is a separate change
+  (SPEC §5).
+- Any Windows backend: no code, no build targets, no stubs (ADR-0007,
+  ADR-0012); the seam is exercised by the fake backend instead.
+- Payload inspection of any kind, and traffic blocking — observation only
+  (SPEC §2).
+- Fuzzing: the `SYNSIGHT_FUZZ` build option is deferred by the proposal and does
+  not shape this design.
+
+## Decisions
+
+### 1. Layering: a `src/core/` engine over a `PlatformBackend` seam, Linux behind it
+
+Per ADR-0007: the core (`src/core/`) owns the tracker (TCP lifecycle and UDP flow
+state), the bounded queue, the dispatcher, the classifier and the initial-sync
+merge. The Linux backend (`src/linux/`) owns everything that touches the OS:
+netlink `SOCK_DIAG`, `/proc`, and the libbpf consumer for the stream. The seam is
+`PlatformBackend` with the three capability groups named in ADR-0007 — snapshot
+enumeration, event-source lifecycle, process-metadata lookup.
+
+What the design adds to the ADR:
+
+- The seam's value types are internal library types in a header beside
+  `src/core/` (not under `include/`), so the fake backend, the Linux backend and
+  the hermetic tests share them without polluting the installed surface;
+  `include/synsight/` stays platform-free (SS-16). The backend returns normalised
+  intermediate records; the public `NetworkEvent` family is a core-side projection,
+  which is where values are normalised at the boundary (ADR-0007 consequence).
+- Three narrow groups, not one wide interface: the fake backend can implement
+  snapshot-only or stream-only fakes, so tests for `take_snapshot()` without a
+  session need no stream fake at all.
+- Two attribution paths coexist by necessity — netlink + `/proc` for the snapshot,
+  BPF event context for the stream (ADR-0010 consequence) — and both live behind
+  the seam, so the duplication is invisible to the core.
+
+Rejected: no seam, Linux types throughout (ADR-0007 rejects it — un-testable
+core); a monolithic single-entry-point backend (a wide interface makes the fake
+backend as big as the real one, and the seam dies under its own weight).
+
+### 2. Public API shape
+
+The surface is locked by the ADRs and `SPEC.md` naming: `Monitor`,
+`MonitorConfig`, `ProcessInstanceId` (pid + `start_time_ns` quantised per
+ADR-0003), `ErrorCode` (`Ok`, `InvalidContext`, `Timeout` per ADR-0004;
+`BtfNotAvailable` per ADR-0013; `InsufficientPrivileges`, `PartialCapability` per
+SPEC §7), and the `NetworkEvent` variant family — `TcpConnectAttempt`,
+`TcpEstablished`, `TcpClose`, `UdpFlowAnnounced`, `UdpFlowExpired`. The stop
+contract is exactly ADR-0004: `request_stop()` / `is_running()` as primitives,
+`stop(timeout)` and `stop()` built on them, `InvalidContext` meaning only
+"called from the dispatcher thread", destructor requests stop and joins.
+
+Design decisions within that surface:
+
+- `take_snapshot()` reports `ErrorCode` and fills a caller-provided snapshot
+  container; it is valid at any point in the lifecycle — before start, during a
+  session, after stop — because it consults only the backend's enumeration path,
+  never session state (ADR-0010).
+- Two start variants: `start()` streams only; `start_sync()` performs the
+  initial-synchronisation handshake (Decision 5) and returns the snapshot
+  synchronously. ADR-0004's "`start*()`" wording already anticipated more than one
+  entry point. The split exists because snapshot records must not travel through
+  the lossy queue (Decision 5).
+- Errors versus completeness: `ErrorCode` is for session operations only.
+  Per-record incompleteness is a completeness enum on the record (`AccessDenied`,
+  `process_exited`, `partial_metadata` — SS-2's reasons, plus a zero-value netns
+  mark per ADR-0009), because SS-2 requires the record returned, not an error
+  reported.
+- One delivery callback receives every stream event kind; it is invoked only on
+  the dispatcher thread (documented), which is what makes "stop from inside a
+  callback" and the destroy precondition well-defined (ADR-0004, SS-11). Callback
+  exceptions are contained and counted (Decision 3).
+- A common connection-identity shape (endpoints, protocol, state, process
+  instance, netns fields, classification) is shared by snapshot records and every
+  event kind, so `sync` can compare the two views field-for-field (ADR-0009).
+- `MonitorConfig`: `udp_idle_timeout` (60 s default per ADR-0008), queue capacity,
+  classification rules, and the callback.
+- `Monitor` exposes the wall-clock anchor `{mono_ns, wall_ns}` per ADR-0003; the
+  CLI refreshes the anchor on each statistics tick to bound drift.
+- `stats()` exposes monotonic counters: `dropped_os_buffer`,
+  `dropped_internal_queue` (names fixed by ADR-0006), per-kind delivered counts,
+  and a callback-exception count (SS-8 requires the exception "reported and
+  counted").
+- Naming and headers per ADR-0014 overrides: PascalCase types, snake_case
+  methods/members, `.hpp` + `#pragma once`, enforced by the root `.clang-tidy`.
+
+Rejected: delivering snapshot records through the callback channel (Decision 5);
+per-record `ErrorCode` values (mixes session errors with record marks; SS-2 wants
+records, not errors); per-kind callbacks (more surface for no benefit — one
+variant type serves all kinds).
+
+### 3. Threads, the bounded queue, and per-cause loss (SS-9)
+
+Three threads per session: collector (backend event pump), dispatcher
+(queue → user callbacks), timer (UDP expiry, ADR-0008). All are owned by the
+monitor's lifecycle and covered by the stop contract (ADR-0004).
+
+The queue: a single bounded FIFO; producers are the collector and the timer
+thread, the consumer is the dispatcher. Bounded because ADR-0006's "no unbounded
+RSS growth" invariant forbids an unbounded one; capacity is caller-configurable.
+
+Loss is counted at the ownership-transfer point, and only there:
+
+- Kernel-side loss: the backend reads the perf-buffer lost-sample counter and
+  reports the **delta** as `dropped_os_buffer` — the kernel counter is
+  cumulative, and reporting it as an absolute would count one dropped event many
+  times, violating SS-9's "counted exactly once".
+- Library-side loss: when an enqueue fails, `dropped_internal_queue` increments at
+  the discard.
+
+Exactly one counter advances at the moment an event is discarded, so "counted
+exactly once, never twice" holds by construction.
+
+The queue is also the SS-8 mechanism: the collector never blocks on the caller —
+a slow callback fills the queue and the collector drops (and counts) rather than
+stalling kernel consumption, so collection continues regardless of the callback's
+speed. The dispatcher is the only thread that touches user code; it catches
+callback exceptions, counts them, and continues the session.
+
+Ordering note: expiries are enqueued by the timer thread at (approximately) their
+deadline timestamp, and stream events at their occurrence, so FIFO order
+approximates event-time order without a priority queue or a reordering pass —
+this is the mechanism behind ADR-0008's ordering consequence.
+
+Rejected: unbounded queue (RSS invariant fails); blocking backpressure from
+collector to dispatcher (stalls kernel consumption — violates SS-8); per-producer
+queues (breaks cross-source ordering and adds machinery); dropping without
+counting (the SS-9 defect itself); a ring buffer at the kernel boundary (Decision 7).
+
+### 4. Snapshot walk: SOCK_DIAG first, /proc second, completeness per record
+
+Locked by ADR-0010: netlink `SOCK_DIAG` for the socket table, `/proc` for the
+`inode → PID` mapping and paths, no eBPF, no reading of stream state. The design
+shape:
+
+- Order: the `SOCK_DIAG` dump runs first and gives the connection set a common
+  cut; `/proc` resolution follows. TCP states come from the inet_diag reply;
+  connected UDP is selected by a non-zero remote endpoint (an unconnected socket
+  is the only kind without one).
+- The `inode → PID` mapping is built by one walk of `/proc/[pid]/fd/*`
+  symlink targets. A socket whose owning process exits mid-walk yields a record
+  with no owner — still returned, completeness `process_exited` (SS-2).
+- Path resolution is `readlink` on `/proc/[pid]/exe`, short name from the
+  basename; `EACCES` → `AccessDenied`; field-level failure → `partial_metadata`.
+  No record is dropped because enrichment failed (SS-2).
+- The walk is `O(PIDs × FDs)` (ADR-0010 consequence) and the cut is documented as
+  best-effort, not a precise instant; mitigations are in Risks.
+- Identical output with or without a running session: the snapshot never consults
+  the stream's attribution cache or any session state (ADR-0010), which is what
+  makes its output reproducible.
+
+Rejected: `/proc/net/tcp` parsing (ADR-0010: no IPv6 parity, text parsing, no
+state information); `bpf_iter` (ADR-0010); serving the snapshot from stream state
+(unreproducible — ADR-0010).
+
+### 5. Initial synchronisation: attach → walk → stage → merge (SS-6)
+
+The handshake has four phases:
+
+1. **Register buffers, then attach.** The perf buffer is registered before the
+   BPF programs attach, so no event can be lost between attach and polling.
+2. **Walk.** The snapshot walk of Decision 4 runs. Stream events arriving during
+   the walk are staged in a grow-only sync buffer owned by the handshake; the
+   dispatcher's delivery gate stays closed.
+3. **Merge.** When the walk returns, the snapshot is installed as the
+   authoritative initial state; staged events pass through the suppression pass
+   and the survivors are enqueued into the bounded queue in timestamp order; the
+   gate opens.
+
+The merge key is the connection's instance identity: the netns pair under
+ADR-0009's equivalence rule (both fields zero in the PoC — collection is a
+non-goal — so the pair matches trivially for now and the rule is in place for
+when collection lands), the protocol, the four-tuple, and the
+`ProcessInstanceId`. The snapshot and the stream agree on the instance identifier
+by construction: both paths quantise the process start time to the same 10 ms
+quantum (ADR-0003), which is what prevents one process from being split into two
+records at the boundary (SS-6). Attribution strings are deliberately excluded
+from the key — identity is pid + start time; the executable path is enrichment.
+
+The suppression rule is state-based, not time-based: an event is suppressed iff
+the snapshot already reflects the state that event transitions into; otherwise it
+is delivered. Concretely: `TcpConnectAttempt` is suppressed when the tuple is in
+the snapshot in any state; `TcpEstablished` when the snapshot shows it
+established; `TcpClose` is always delivered (the snapshot cannot show closed);
+`UdpFlowAnnounced` when the snapshot contains the flow; `UdpFlowExpired` always.
+A connection that opened and closed entirely inside the walk window is absent
+from the snapshot, so its attempt, established and close all survive — delivered
+exactly once, in order, with no gap. That gap cannot exist in the other direction
+either: attach precedes the walk, so every transition during the walk is captured
+in the staging buffer.
+
+Why state-based over time-based: the snapshot cut is a best-effort window, not an
+instant (ADR-0010), so there is no single cut timestamp to compare against; and
+tolerance-based comparison was already rejected in ADR-0003 as non-deterministic.
+A timestamp-window rule would inherit both defects.
+
+`start_sync()` returns the snapshot synchronously and stream events flow through
+the callback afterwards — two channels. Why: routing snapshot records through the
+bounded queue would make SS-2's "no record dropped" hostage to queue capacity
+(it must be structural, not a sizing exercise), and staging through a bounded
+queue during the walk would make ADR-0006's "no missed transitions" gate
+load-dependent. The grow-only staging buffer makes both guarantees structural;
+it is bounded by (walk duration × event rate), finite because the walk is finite,
+and it is torn down when the gate opens. The cost is a consumer-facing asymmetry
+(snapshot as a return value, events as a callback) — accepted, because `snapshot`
+and `monitor` want exactly those two shapes.
+
+The merge logic lives in core, so the fake backend can script boundary races
+(open/close during the walk, PID reuse at the boundary) deterministically in the
+hermetic suite.
+
+Rejected: single-channel delivery with snapshot records through the queue (SS-2
+becomes a sizing exercise); snapshot-first-then-attach (the walk-to-attach gap is
+exactly the missed-transition window SS-6 forbids); timestamp-window dedup
+(non-deterministic, and no precise cut exists).
+
+### 6. Stream-side attribution: identity in the event, path from the exec-tracepoint cache
+
+Every BPF event carries `(pid, start_boottime)` from the event context via
+`bpf_get_current_task_btf` (ADR-0002, ADR-0003) — the instance identity is
+self-contained in the event. Path and short name are what needs resolution
+without the process being alive (SS-5):
+
+- The `sched:sched_process_exec` tracepoint (named in ADR-0013) populates a
+  per-process cache keyed by `ProcessInstanceId` at exec time — the path is
+  captured while the process demonstrably exists.
+- `sched:sched_process_exit` marks entries for reaping with a grace window, so
+  in-flight events of a just-exited process still resolve their path (SS-5's
+  short-lived-process scenario).
+- Keying by `(pid, start_boottime)` rather than pid is what makes PID reuse
+  harmless: a new exec on a reused PID is a new entry, and the old entry keeps
+  serving the dead process's in-flight events.
+- Processes that predate the session (no exec event observed) fall back to
+  `/proc`; if that fails too, the event carries a completeness mark and is
+  delivered anyway — enrichment failure never drops a record on the stream path
+  either.
+
+Rejected: resolving paths from `/proc` at delivery time (fails for exited
+processes — the exact failure SS-5 forbids); carrying path strings in every BPF
+event (fixed-size copies into the ring buffer, wasted bandwidth for data captured
+once at exec).
+
+### 7. CO-RE BPF pipeline: one artefact, graded attach
+
+Locked by ADR-0013: CO-RE delivery, `bpftool gen skeleton` embedded in
+`libsynsight.a`, pinned `vmlinux.h` (kernel 6.8.0-155-generic recorded beside
+it), `bpf_core_field_exists()` probes for optional fields, graded attach
+(fentry on `udp_sendmsg`/`udpv6_sendmsg` falling back to kprobe by symbol;
+tracepoints `sock:inet_sock_set_state`, `sched:sched_process_exec`,
+`sched:sched_process_exit`), explicit `BtfNotAvailable`. Design shape:
+
+- Build pipeline: clang-18 compiles `bpf/*.c` for the BPF target; `bpftool gen
+  skeleton` emits the C skeleton header into the build tree; a `src/linux/` TU
+  includes it, so the object bytes and the loader live inside the static library
+  — no runtime `.o`, no on-target compiler (ADR-0013, SS-14). `bpf/` is
+  GPL-2.0-only with SPDX lines on every file (ADR-0002, AGENTS.md).
+- Kernel buffer: **perf buffer, not ring buffer** — the perf buffer's
+  lost-sample counter is the `dropped_os_buffer` source (SS-9). A ring buffer
+  would be faster but overwrites silently, which SS-9 defines as a defect.
+- Outbound filter: a tuple is reported only if the BPF side observed it pass
+  through `SYN_SENT` (a state only `connect()` produces); inbound sockets
+  transition `SYN_RECV → ESTABLISHED` and are never marked, so only outbound
+  connections are reported (tcp-events spec). The TCP lifecycle events derive
+  from `inet_sock_set_state` transitions (attempt at `SYN_SENT`, established at
+  `ESTABLISHED`, close at `TCP_CLOSE`); UDP events derive from the
+  `udp_sendmsg` fentry — outbound by construction, since only sends fire it.
+- The UDP event carries `(pid, start_boottime, four-tuple, ts_ns)` per datagram;
+  aggregation into flows happens in user space (Decision 8), not in the kernel.
+
+Rejected: ring buffer (silent overwrite — SS-9); compiling against the target
+kernel (no distribution model — ADR-0013); in-kernel UDP flow aggregation
+(Decision 8).
+
+### 8. UDP flow model: aggregation in the tracker, expiry on the timer thread
+
+ADR-0008 is authoritative for the flow semantics and the timer thread and is not
+re-argued: flow key `(ProcessInstanceId, family, local, remote)`, announced once,
+silent refresh, expiry at `last_seen + timeout` timestamped with the deadline,
+min-heap of deadlines on the dedicated timer thread, no flush on stop, BOOTTIME
+deadlines.
+
+What the design adds: the flow table lives in the core tracker. The BPF side
+emits per-datagram events and the tracker aggregates them into flows — the flow
+table in core is testable with the fake backend (SS-15), the timer thread needs
+user-space state anyway (ADR-0008), and keeping policy (timeout, announce
+semantics) out of the kernel matches ADR-0008's rejection of kernel timers.
+Expiry events enter the same bounded queue as kernel events, so under
+backpressure they are dropped and counted like any event (SS-9), and they
+interleave with stream events in FIFO ≈ event-time order (Decision 3). The flow
+key includes the `ProcessInstanceId`, so PID reuse creates a new flow rather than
+corrupting an old one.
+
+Rejected: an in-kernel flow map with announce events (policy in the kernel, flow
+state split across the kernel/user boundary, and the timer thread could not own
+deadlines without duplicating state).
+
+### 9. Classification in core (SS-7)
+
+A pure core component: an ordered rule list of `(prefix, force_in | force_out)`
+over the documented default categories (loopback, unspecified, link-local,
+broadcast, multicast, RFC 1918, ULA, public). Defaults apply when no forced rule
+matches; a forced rule overrides the default for its range regardless of the
+category — matching the address-classification spec's scenarios. IPv4-mapped
+IPv6 addresses are classified as their IPv4 equivalent. `is_external` is computed
+once per record by core and carried on both snapshot records and events, so the
+two views classify identically.
+
+Rejected: classification in the backend (the logic would be duplicated on both
+attribution paths and untestable without a kernel); classification in the BPF
+program (policy in the kernel, hard to update, and the snapshot path could not
+use it — two implementations of one rule).
+
+### 10. CLI: thin adapter over the public API
+
+`check`, `snapshot`, `monitor` and `sync` are each a thin adapter: the CLI calls
+only the public API, never backend internals. That is what keeps `check`'s
+"no session started" scenario honest, and it means the CLI exercises the same
+surface a consumer gets — a CLI that reached past the API would hide API gaps.
+Design points:
+
+- Output: machine data on stdout, diagnostics on stderr; human-readable and JSONL
+  modes. JSONL mirrors the record structs field-for-field and carries `ts_ns`,
+  the derived `wall_ts_ns` and the clock anchor per ADR-0003, so an offline
+  report can be rebuilt.
+- Exit codes: 0 success; 1 operational failure; 2 usage error; 3 unsupported
+  host/privileges. A `PartialCapability` start exits 0 with a stderr diagnostic —
+  the session runs, degraded, per ADR-0013.
+- `check` performs read-only probes only — BTF presence, the effective capability
+  set, the `unprivileged_bpf_disabled` / `perf_event_paranoid` sysctls,
+  tracepoint availability — and never loads or attaches a program (cli spec).
+- `sync` is `start_sync()` plus a short observation window and an agreement
+  report: every delivered event is checked against the snapshot under the
+  Decision 5 suppression rule, and identity agreement is verified per-record
+  (ADR-0009).
+
+Rejected: `check` implemented as a trial start (violates the no-side-effect
+scenario); a bespoke JSONL schema diverging from the record structs (two formats
+to maintain, guaranteed drift).
+
+### 11. Bench: measurement protocol first, numbers second
+
+`bench/` holds a load generator that produces synthetic outbound TCP/UDP activity
+with known counts, and a harness that samples the six NFR metrics over defined
+windows. The generator's own record count must reconcile with
+delivered + dropped — ADR-0006's invariant, which doubles as the generator's
+correctness check. Every run writes its protocol alongside the numbers (the
+instant each metric starts and stops, filters, load generator, host state,
+sample size) into `docs/economics/` (ADR-0006). No target values are set by this
+change (SS-17); the harness only establishes the baseline and the protocol that
+makes a later number meaningful.
+
+## Risks / Trade-offs
+
+- [Risk] The `/proc` walk dominates snapshot cost — `O(PIDs × FDs)` means
+  hundreds of milliseconds and a wide best-effort window on a busy host.
+  → Mitigation: socket-first ordering gives the connection set a common cut;
+  parallel directory traversal and cached listings (ADR-0010's named
+  mitigations); the cut is documented as best-effort; snapshot duration is one
+  of the six measured metrics, so the cost is visible rather than assumed.
+- [Risk] The kprobe fallback is fragile where tracepoints are not — a symbol can
+  be inlined, renamed, or rejected by LSM policy, breaking UDP attribution on
+  some kernels (ADR-0013 consequence).
+  → Mitigation: graded degradation — attach failure yields `PartialCapability`,
+  TCP monitoring still runs, and `check` reports which path was taken; kprobe is
+  the fallback, fentry the primary.
+- [Risk] A third thread (UDP expiry) adds state, one more join path, and a leak
+  vector.
+  → Mitigation: it never calls user code (ADR-0008), it joins under the same
+  stop contract as the other threads (ADR-0004), and its wake rate is bounded by
+  `flows / timeout`, not by flow count.
+- [Risk] The shared-VPS measurement host skews the NFR numbers — a latency or
+  CPU figure measured here partly measures the neighbour.
+  → Mitigation: baselines, not gates (ADR-0006); the written protocol records
+  host state so a later reader can tell a code regression from a noisy
+  neighbour; acceptance rests on the functional invariants, which hold
+  independent of the host.
+- [Risk] Two attribution code paths (netlink + `/proc` versus BPF event context)
+  can drift apart.
+  → Mitigation: identity is pid + quantised start time on both paths by
+  construction (ADR-0003), so a divergent path implementation still agrees on
+  the key; the `sync` e2e compares the views mechanically; completeness marks
+  cover the cases where one path can resolve what the other cannot.
+- [Risk] Pinned `vmlinux.h` staleness: a field the pinned header lacks becomes a
+  silent zero at runtime.
+  → Mitigation: the source kernel is recorded next to the file and regeneration
+  is a visible diff (ADR-0013); `bpf_core_field_exists()` probes make optional
+  fields degrade explicitly.
+- [Risk] Queue sizing: too small → loss under burst; too large → memory.
+  → Mitigation: capacity is caller-configurable; every drop is counted per cause,
+  so a misconfiguration is visible, not silent (SS-9); the bench measures loss
+  against capacity.
+- [Risk] The sync staging buffer grows with (walk duration × event rate).
+  → Mitigation: finite because the walk is finite, torn down at gate-open; a
+  slow walk shows up in the snapshot-duration metric and is a walk problem, not
+  a sync problem.
+
+## Migration Plan
+
+Not applicable — this change builds greenfield code on an empty `src/linux/` and
+`bpf/` and a placeholder-only `src/core/`; there is no existing behaviour to
+migrate.
+
+## Open Questions
+
+- Default bounded-queue capacity. Any capacity satisfies the invariants (loss is
+  counted, so no capacity is silent); the default constant is best set after the
+  first bench round rather than guessed now. This changes a constant, not the
+  specs, the approach, or the task breakdown.
+- Human-readable output layout of the CLI (column order, truncation). JSONL is
+  the contract; the human format is cosmetic and can be settled during
+  implementation.
