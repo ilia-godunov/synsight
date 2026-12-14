@@ -803,13 +803,42 @@ std::optional<CapabilityProbe> probe_capabilities() {
   return std::nullopt;
 }
 
+enum class TracepointState { Present, Unreadable, Absent };
+
+const char* tracepoint_state_name(TracepointState state) {
+  switch (state) {
+    case TracepointState::Present: return "present";
+    case TracepointState::Unreadable: return "unreadable";
+    case TracepointState::Absent: return "absent";
+  }
+  return "absent";
+}
+
+// Distinguishes "present but not readable" (EACCES/EPERM — the tracefs is
+// mounted root-only, or perms are tightened) from "confirmed absent"
+// (ENOENT/ENOTDIR). open() consults effective credentials, so a
+// file-capability binary sees what attach would see.
+TracepointState probe_tracepoint_id(const std::string& path) {
+  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd >= 0) {
+    close(fd);
+    return TracepointState::Present;
+  }
+  if (errno == EACCES || errno == EPERM) {
+    return TracepointState::Unreadable;
+  }
+  return TracepointState::Absent;
+}
+
 struct TracepointProbe {
-  bool sock_inet_sock_set_state{false};
-  bool sched_process_exec{false};
-  bool sched_process_exit{false};
+  TracepointState sock_inet_sock_set_state{TracepointState::Absent};
+  TracepointState sched_process_exec{TracepointState::Absent};
+  TracepointState sched_process_exit{TracepointState::Absent};
 
   bool all() const {
-    return sock_inet_sock_set_state && sched_process_exec && sched_process_exit;
+    return sock_inet_sock_set_state == TracepointState::Present &&
+           sched_process_exec == TracepointState::Present &&
+           sched_process_exit == TracepointState::Present;
   }
 };
 
@@ -817,11 +846,11 @@ TracepointProbe probe_tracepoints(const char* tracefs_root) {
   TracepointProbe probe;
   const std::string root = tracefs_root;
   probe.sock_inet_sock_set_state =
-      file_readable((root + "/events/sock/inet_sock_set_state/id").c_str());
+      probe_tracepoint_id(root + "/events/sock/inet_sock_set_state/id");
   probe.sched_process_exec =
-      file_readable((root + "/events/sched/sched_process_exec/id").c_str());
+      probe_tracepoint_id(root + "/events/sched/sched_process_exec/id");
   probe.sched_process_exit =
-      file_readable((root + "/events/sched/sched_process_exit/id").c_str());
+      probe_tracepoint_id(root + "/events/sched/sched_process_exit/id");
   return probe;
 }
 
@@ -924,11 +953,11 @@ void write_check_record_json(OutputSink& sink, std::string_view subsystem,
     writer.key("tracepoints");
     writer.start_object();
     writer.key("sock:inet_sock_set_state");
-    writer.value_bool(probe.tracepoints.sock_inet_sock_set_state);
+    writer.value_string(tracepoint_state_name(probe.tracepoints.sock_inet_sock_set_state));
     writer.key("sched:sched_process_exec");
-    writer.value_bool(probe.tracepoints.sched_process_exec);
+    writer.value_string(tracepoint_state_name(probe.tracepoints.sched_process_exec));
     writer.key("sched:sched_process_exit");
-    writer.value_bool(probe.tracepoints.sched_process_exit);
+    writer.value_string(tracepoint_state_name(probe.tracepoints.sched_process_exit));
     writer.end_object();
     writer.end_object();
   }
@@ -972,12 +1001,11 @@ int run_check(const Options& options) {
                     : std::string("unknown"))
             << '\n';
   std::cout << "tracepoints: sock:inet_sock_set_state="
-            << (probe.tracepoints.sock_inet_sock_set_state ? "present"
-                                                           : "absent")
+            << tracepoint_state_name(probe.tracepoints.sock_inet_sock_set_state)
             << " sched:sched_process_exec="
-            << (probe.tracepoints.sched_process_exec ? "present" : "absent")
+            << tracepoint_state_name(probe.tracepoints.sched_process_exec)
             << " sched:sched_process_exit="
-            << (probe.tracepoints.sched_process_exit ? "present" : "absent")
+            << tracepoint_state_name(probe.tracepoints.sched_process_exit)
             << '\n';
   std::cout << "snapshot: supported";
   if (!probe.capabilities.full_attribution()) {
