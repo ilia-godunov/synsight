@@ -84,6 +84,13 @@ designs and writes the change cannot be the one that reviews it.
   observable.
 - Public headers must not include platform headers. If you need one, the abstraction
   is in the wrong place.
+- A slice that touches a tested surface runs its QA inside the run: the run lead
+  delegates the `qa` role as a synchronous subagent (`run_in_background: false`)
+  before ticking tasks or making the checkpoint commit. The orchestrator never
+  launches a role as a top-level run, and a brief never enumerates roles — the run
+  derives the role composition from this file's role table and the paths it touches.
+  A role's `model:` lane applies only when the role runs as a subagent, never at
+  top-level invocation.
 
 ## Run-lead report
 
