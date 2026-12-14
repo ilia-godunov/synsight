@@ -85,9 +85,11 @@ Out of scope (deliberate, not deferred):
 - **SS-8 Isolation of caller code.** An exception thrown by caller callbacks does
   not terminate a library thread or lose the session; it is reported and counted.
   A slow callback never blocks collection from the OS.
-- **SS-9 Backpressure visibility.** When events are lost, at the kernel buffer or
-  in the library queue, the loss is counted and reported per cause. Silent loss is a
-  defect.
+- **SS-9 Backpressure visibility.** When events are lost and the system observes
+  the loss — at the kernel buffer or in the library queue — the loss is counted and
+  reported per cause, exactly once. Loss the kernel never reports (the final dropped
+  samples of a burst) is exposed by the measurement harness's reconciliation as a
+  residual rather than a counter. Silent loss is a defect.
 - **SS-10 Clock.** Every event carries a monotonic timestamp, and the caller can
   convert it to wall-clock time without the event stream itself being sensitive to
   system clock steps.

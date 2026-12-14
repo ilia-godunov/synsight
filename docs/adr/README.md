@@ -11,7 +11,7 @@ successor, and its status says so.
 | [0003](0003-clock-model.md) | One clock domain: BOOTTIME, 10 ms normalisation, wall anchor | accepted |
 | [0004](0004-stop-contract.md) | `stop()` is asynchronous, with a synchronous helper | accepted |
 | [0005](0005-privileges-via-caps.md) | Privileges via file capabilities applied by a script | accepted |
-| [0006](0006-nfr-as-baseline.md) | NFRs are a measurement protocol, not acceptance gates | accepted |
+| [0006](0006-nfr-as-baseline.md) | NFRs are a measurement protocol, not acceptance gates | superseded by 0016 |
 | [0007](0007-linux-first.md) | Linux is the implementation target; Windows is an abstraction | accepted |
 | [0008](0008-udp-expiry-thread.md) | UDP flow expiry runs in a dedicated timer thread | accepted |
 | [0009](0009-netns-identity.md) | Network namespace identity is two fields, not one | accepted |
@@ -21,6 +21,7 @@ successor, and its status says so.
 | [0013](0013-core-and-btf.md) | CO-RE: build once, BTF is the contract | accepted |
 | [0014](0014-cpp-coding-standard.md) | C++ style: vendored Core Guidelines skill, repository decisions win | accepted |
 | [0015](0015-observability.md) | Observability: injected diagnostics sink, structured records, bounded tail | accepted |
+| [0016](0016-kernel-boundary-loss-tail.md) | Kernel-boundary loss: counted when reported, reconciled when not | accepted |
 
 ## Corrections to the source documents
 

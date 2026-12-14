@@ -162,15 +162,37 @@ Loss is counted at the ownership-transfer point, and only there:
   `PERF_RECORD_LOST` notifications through libbpf's lost callback and adds
   each record's count to `dropped_os_buffer` — one record per lost-sample
   notification, each carrying its own count rather than a cumulative total,
-  so a dropped event is counted exactly once (SS-9's "counted exactly once")
-  by construction. There is no cumulative counter to subtract: the
-  `perf_event_mmap_page` of the 6.8 target has no lost field, so the LOST
-  records are the exposed loss mechanism on the whole support range.
+  so a dropped event the kernel reports is counted exactly once (SS-9's
+  "counted exactly once") by construction. There is no cumulative counter to
+  subtract: the `perf_event_mmap_page` of the 6.8 target has no lost field,
+  so the LOST records are the exposed loss mechanism on the whole support
+  range. That mechanism has one blind spot at the boundary tail: the kernel
+  materialises a `PERF_RECORD_LOST` only on the next successful write, so
+  the final dropped samples of a burst can go unreported. Those events are
+  not counted by a counter — no counter ever learns of them — and they are
+  not silent: the bench's reconciliation invariant (generated reconciles
+  with delivered + dropped; ADR-0006, as amended by ADR-0016) exposes them
+  as a residual, and the protocol and exit-code gate that make the residual
+  visible are Decision 11's.
 - Library-side loss: when an enqueue fails, `dropped_internal_queue` increments at
   the discard.
 
-Exactly one counter advances at the moment an event is discarded, so "counted
-exactly once, never twice" holds by construction.
+Exactly one counter advances at the moment an event the system observes is
+discarded, so for every counted drop "counted exactly once, never twice"
+holds by construction; drops the kernel never reports are outside the
+counters and are covered by the reconciliation instead.
+
+The stop-time kernel-ring drain is the user-space analogue of that tail and
+is recorded with it: `BpfStreamSource::next()` drains `pending_` and then
+returns false once `closed_` is set, without a final `perf_buffer__consume`,
+so events already written into the kernel ring at stop are neither
+delivered nor counted — a reconciliation that ran to such a stop would show
+them as the same kind of residual. No clause is violated: the stop contract
+holds because the seam's "closed and drained" predicate (documented at
+`src/core/platform_backend.hpp:60`, implemented in
+`src/linux/bpf_stream.cpp`) is what the collector's exit waits on, so
+ADR-0004's collector-exited predicate is met — "drained" names the
+user-space `pending_` queue, not the kernel ring.
 
 The queue is also the SS-8 mechanism: the collector never blocks on the caller —
 a slow callback fills the queue and the collector drops (and counts) rather than
@@ -420,9 +442,14 @@ to maintain, guaranteed drift).
 with known counts, and a harness that samples the six NFR metrics over defined
 windows. The generator's own record count must reconcile with
 delivered + dropped — ADR-0006's invariant, which doubles as the generator's
-correctness check. Every run writes its protocol alongside the numbers (the
-instant each metric starts and stops, filters, load generator, host state,
-sample size) into `docs/economics/` (ADR-0006). No target values are set by this
+correctness check and as the detector of the boundary tail Decision 3
+names: an unbalanced run is reported as such in the protocol (`balanced:
+false`, with `residual_note` naming the cause), and the harness exit code
+gates on explainability — 0 when the reconciliation balances or the only
+residual is the documented kernel LOST-record tail under burst overflow,
+1 when the residual is unexplained. Every run writes its protocol alongside
+the numbers (the instant each metric starts and stops, filters, load
+generator, host state, sample size) into `docs/economics/` (ADR-0006). No target values are set by this
 change (SS-17); the harness only establishes the baseline and the protocol that
 makes a later number meaningful.
 
@@ -607,9 +634,10 @@ only the input contract both sides share.
   is a visible diff (ADR-0013); `bpf_core_field_exists()` probes make optional
   fields degrade explicitly.
 - [Risk] Queue sizing: too small → loss under burst; too large → memory.
-  → Mitigation: capacity is caller-configurable; every drop is counted per cause,
-  so a misconfiguration is visible, not silent (SS-9); the bench measures loss
-  against capacity.
+  → Mitigation: capacity is caller-configurable; every drop the system observes
+  is counted per cause, and drops the kernel never reports surface as the
+  bench's reconciliation residual (Decision 3), so a misconfiguration is
+  visible, not silent (SS-9); the bench measures loss against capacity.
 - [Risk] The sync staging buffer grows with (walk duration × event rate).
   → Mitigation: finite because the walk is finite, torn down at gate-open; a
   slow walk shows up in the snapshot-duration metric and is a walk problem, not

@@ -1,6 +1,6 @@
 # ADR-0006 — NFRs are a measurement protocol, not acceptance gates
 
-- **Status:** accepted
+- **Status:** superseded by 0016
 - **Date:** 2026-12-14
 - **Deciders:** Ilia Godunov (owner), Hermes (orchestrator)
 - **Related:** ADR-0003 (clock model), `SPEC.md` SS-17

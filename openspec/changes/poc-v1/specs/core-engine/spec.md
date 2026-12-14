@@ -20,20 +20,30 @@ collection from the operating system.
 - **THEN** collection from the operating system continues and is not blocked by the callback
 
 ### Requirement: Backpressure visibility
-The system SHALL count and report every lost event per cause, at the kernel
-buffer and in the library queue. Silent loss is a defect.
+The system SHALL count and report, per cause, every lost event it observes —
+every event the kernel reports lost at the kernel buffer, and every event
+the library discards in the queue — and SHALL NOT count any event twice. A
+dropped event the kernel does not report — the final dropped samples of a
+burst, and only those — is not counted by a counter, but it is not silent:
+the measurement harness's reconciliation of generated with delivered +
+dropped exposes it as a residual, and an unexplained residual fails the
+harness's run. Silent loss is a defect.
 
 #### Scenario: Kernel-buffer loss counted
-- **WHEN** events are dropped at the kernel buffer
-- **THEN** the loss is counted and reported with that cause
+- **WHEN** events are dropped at the kernel buffer and the kernel reports them as lost
+- **THEN** the reported loss is counted and reported with that cause
 
 #### Scenario: Internal-queue loss counted
 - **WHEN** events are dropped in the library queue
 - **THEN** the loss is counted and reported with that cause
 
-#### Scenario: A dropped event is always counted
-- **WHEN** an event is dropped for any reason
+#### Scenario: A reported dropped event is counted exactly once
+- **WHEN** the system observes an event being dropped — the kernel reports it lost, or the library discards it from the queue
 - **THEN** it is counted exactly once, and no event is counted twice
+
+#### Scenario: Unreported kernel-boundary loss is not silent
+- **WHEN** events are dropped at the kernel buffer without the kernel materialising a lost record — the final tail of a burst
+- **THEN** the loss is not counted by a counter, but it is not silent: the measurement harness's reconciliation of generated with delivered + dropped exposes it as a residual, and an unexplained residual fails the harness's run
 
 ### Requirement: Clock model
 Every event SHALL carry a monotonic timestamp, and the caller SHALL be able to
