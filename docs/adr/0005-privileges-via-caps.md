@@ -27,9 +27,15 @@ local privilege-escalation primitive).
 ## Decision
 
 - **File capabilities on build-tree binaries only.** `scripts/apply-caps.sh <build-dir>`
-  applies the capability set to `synsight-cli`, to the e2e test binaries, and to the
-  benchmark binary inside the build directory. Nothing installed system-wide is ever
-  touched.
+  applies the capability set to `synsight-cli`, to the capability-gated e2e test
+  binaries (the `synsight_add_privileged_e2e_test` registrations), and to the
+  benchmark binary inside the build directory. The unprivileged snapshot e2e
+  (`test_snapshot_e2e`) is explicitly not granted capabilities (ADR-0010): its SS-2
+  assertion needs the `/proc` walk to be denied for an undumpable child. Nothing
+  installed system-wide is ever touched. *(Scope wording corrected 2026-12-14,
+  post-slice-4 — the original text said "the e2e test binaries" without
+  distinguishing privileged from unprivileged ones, which made the blanket grant
+  look compliant until commit `b51a506`.)*
 - **Applied through the privileged container helper**, not `sudo`: an existing
   `docker run --rm --privileged --pid=host --net=host -v /:/host … nsenter` invocation
   that enters the host namespace without a password. It is the mechanism already
