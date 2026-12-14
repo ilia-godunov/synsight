@@ -291,8 +291,9 @@ document.
   `cli.privileged` Not Run): (a) no unbounded RSS — 4 × 40 000 TCP cycles
   (480 000 records) through the real pipeline, `ru_maxrss` plateau within
   8 MiB; (b) loss counted exactly once — capacity-64 queue, blocked
-  dispatcher, 300 emitted → 235 dropped + 65 delivered, monotonic, stop adds
-  nothing; (c) snapshot terminates coherently — 20 000 records with every
+  dispatcher, 300 emitted → delivered + dropped == 300 (dropped 235 or 236
+  depending on whether the dispatcher pulled its first event before overflow),
+  monotonic, stop adds nothing; (c) snapshot terminates coherently — 20 000 records with every
   completeness mark, identical across 3 calls and during a session; (d) sync
   — the SS-6 boundary script yields exactly 5 survivors in timestamp order
   (no duplicate, no gap).

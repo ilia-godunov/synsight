@@ -125,12 +125,30 @@ void test_no_unbounded_rss_under_sustained_load() {
   }
 
   // The accounting still balances exactly once at scale (invariant (b) as a
-  // cross-check): everything emitted was either delivered or dropped.
-  const auto stats = monitor.stats();
-  const std::uint64_t delivered = stats.tcp_connect_attempt_delivered +
-                                  stats.tcp_established_delivered + stats.tcp_close_delivered;
-  CHECK(delivered + stats.dropped_internal_queue == batches * cycles_per_batch * 3);
-  CHECK(sink.count() == delivered);
+  // cross-check): everything emitted was either delivered or dropped. Wait on
+  // the observable — the reconciliation of the two counters — with a deadline,
+  // because wait_until_drained() only guarantees the *collector* consumed the
+  // chunk; records still in flight to the dispatcher are counted by neither
+  // counter yet.
+  const std::uint64_t total = batches * cycles_per_batch * 3;
+  const auto balance_deadline = std::chrono::steady_clock::now() + 5s;
+  for (;;) {
+    const auto stats = monitor.stats();
+    const std::uint64_t delivered = stats.tcp_connect_attempt_delivered +
+                                    stats.tcp_established_delivered +
+                                    stats.tcp_close_delivered;
+    if (delivered + stats.dropped_internal_queue == total) {
+      const auto sink_deadline = std::chrono::steady_clock::now() + 5s;
+      while (sink.count() < delivered) {
+        CHECK(std::chrono::steady_clock::now() < sink_deadline);
+        std::this_thread::sleep_for(1ms);
+      }
+      CHECK(sink.count() == delivered);
+      break;
+    }
+    CHECK(std::chrono::steady_clock::now() < balance_deadline);
+    std::this_thread::sleep_for(1ms);
+  }
 
   // The plateau: RSS after the last batch is within 8 MiB of the first. The
   // 360 000 records after batch 0 turn a per-record leak of ~24 bytes or
@@ -181,40 +199,57 @@ void test_loss_counted_exactly_once() {
     channel->emit(TcpTransition{TcpTransitionKind::Attempt, base + i, info});
   }
   // The dispatcher is blocked in the first callback, the queue (capacity 64)
-  // fills, and the collector drops and counts the overflow. Exactly one event
-  // sits in the callback and capacity many in the queue; everything else is
+  // fills, and the collector drops and counts the overflow. At most one event
+  // sits in the callback (the dispatcher may not have pulled it yet) and the
+  // rest overflow: 0 or 1 held, capacity in the queue; everything else is
   // dropped — counted exactly once at the discard.
   constexpr std::size_t capacity = 64;
-  const std::uint64_t expected_dropped = emitted - 1 - capacity;
-  const std::uint64_t expected_delivered = 1 + capacity;
-  // Wait on the observable — the counter itself — with a deadline.
+  // The exact dropped count depends on whether the dispatcher pulled its first
+  // event into the callback before the collector overflowed the queue (it
+  // holds 0 or 1 events), so do NOT assert it exactly. Assert only the bounds:
+  // overflow happened (at least emitted - capacity - 1) and never exceeded the
+  // queue's whole capacity (emitted - capacity), and the dispatcher delivered
+  // nothing while held.
   const auto deadline = std::chrono::steady_clock::now() + 5s;
-  while (monitor.stats().dropped_internal_queue < expected_dropped) {
+  while (monitor.stats().dropped_internal_queue < emitted - capacity - 1) {
     CHECK(std::chrono::steady_clock::now() < deadline);
     std::this_thread::sleep_for(1ms);
   }
-  CHECK(monitor.stats().dropped_internal_queue == expected_dropped);
+  CHECK(monitor.stats().dropped_internal_queue <= emitted - capacity);
   CHECK(sink.count() == 0);  // nothing counted while the dispatcher is held
 
-  // Release the dispatcher: exactly the survivors drain to the sink.
+  // Release the dispatcher: the survivors drain to the sink. The survivor
+  // count is capacity + (0 or 1), so wait on the invariant itself —
+  // delivered + dropped == emitted — not on a fixed delivered count.
   {
     std::lock_guard<std::mutex> lock(gate.mutex);
     gate.released = true;
   }
   gate.cv.notify_all();
-  // Wait on the observable count.
-  const auto sink_deadline = std::chrono::steady_clock::now() + 5s;
-  while (sink.count() < expected_delivered) {
-    CHECK(std::chrono::steady_clock::now() < sink_deadline);
+
+  const auto balance_deadline = std::chrono::steady_clock::now() + 5s;
+  std::uint64_t delivered = 0;
+  std::uint64_t dropped = 0;
+  for (;;) {
+    const auto stats = monitor.stats();
+    delivered = stats.tcp_connect_attempt_delivered;
+    dropped = stats.dropped_internal_queue;
+    if (delivered + dropped == emitted) {
+      break;
+    }
+    CHECK(std::chrono::steady_clock::now() < balance_deadline);
     std::this_thread::sleep_for(1ms);
   }
 
   const auto stats = monitor.stats();
-  CHECK(stats.dropped_internal_queue == expected_dropped);
   CHECK(stats.dropped_os_buffer == 0);
-  CHECK(stats.tcp_connect_attempt_delivered == expected_delivered);
   CHECK(stats.tcp_connect_attempt_delivered + stats.dropped_internal_queue == emitted);
-  CHECK(sink.count() == expected_delivered);
+  const auto sink_deadline = std::chrono::steady_clock::now() + 5s;
+  while (sink.count() < delivered) {
+    CHECK(std::chrono::steady_clock::now() < sink_deadline);
+    std::this_thread::sleep_for(1ms);
+  }
+  CHECK(sink.count() == delivered);
 
   // Monotonic: a second snapshot never regresses.
   const auto later = monitor.stats();
@@ -222,7 +257,9 @@ void test_loss_counted_exactly_once() {
   CHECK(later.tcp_connect_attempt_delivered >= stats.tcp_connect_attempt_delivered);
 
   CHECK(monitor.stop(5s) == ErrorCode::Ok);
-  CHECK(later.dropped_internal_queue == expected_dropped);  // stop adds nothing
+  const auto after_stop = monitor.stats();
+  CHECK(after_stop.dropped_internal_queue == dropped);              // stop adds nothing
+  CHECK(after_stop.tcp_connect_attempt_delivered == delivered);
   synsight::detail::set_backend_factory({});
 }
 
@@ -352,7 +389,7 @@ void test_sync_no_duplicate_no_missed() {
   CHECK(monitor.start_sync(snapshot) == ErrorCode::Ok);
   CHECK(snapshot.size() == 3);
 
-  // Exactly four survivors, in timestamp order: C established, B attempt,
+  // Exactly five survivors, in timestamp order: C established, B attempt,
   // B established, B close, UA-reused announce. A duplicate would be a sixth
   // event; a missed transition would leave a gap.
   CHECK(sink.wait_for(5, 5s));
