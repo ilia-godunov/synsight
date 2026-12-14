@@ -550,6 +550,7 @@ void write_connection_human(OutputSink& sink, const ConnectionInfo& info) {
   line += format_endpoint(info.remote);
   line += " pid=" + std::to_string(info.process.instance.pid);
   line += " short=" + info.process.short_name;
+  line += " exe=" + info.process.exe_path;
   line += " external=" + (info.is_external ? std::string("yes") : "no");
   line += " completeness=" + completeness_human(info.completeness);
   sink.write_line(line);
@@ -714,6 +715,7 @@ class EventPrinter {
     line += format_endpoint(connection.remote);
     line += " pid=" + std::to_string(connection.process.instance.pid);
     line += " short=" + connection.process.short_name;
+    line += " exe=" + connection.process.exe_path;
     line += " completeness=" + completeness_human(connection.completeness);
     if (sync.has_value()) {
       line += " sync=";
