@@ -24,7 +24,12 @@ owner before implementation.
 
 ## In flight at handoff
 
-- `claude -p` run `proc_0d60865af856` (background, started 11:25 UTC) — vendoring the
+- RESOLVED after the handoff was written: the skill-vendoring run hit its turn cap
+  with 10 permission denials but landed SKILL.md, PROVENANCE.md, the symlink and
+  .clang-tidy; the orchestrator removed a stray `.probe`, added the AGENTS.md section
+  and the NOTICE paragraph, installed clang-tidy 18, ran verify.sh (green) and
+  committed `93f47cf`. Nothing is in flight now.
+- (historical) `claude -p` run `proc_0d60865af856` (background, started 11:25 UTC) — vendoring the
   C++ coding-standards skill. Brief: `/home/dev/.hermes/cache/scratch/cpp-skill-brief-v2.txt`,
   result to `/home/dev/.hermes/cache/scratch/cpp-skill.json`. On success it creates
   `.claude/skills/cpp-coding-standards/SKILL.md` (byte-identical copy of
