@@ -19,9 +19,10 @@ successor, and its status says so.
 | [0011](0011-document-layers.md) | Three document layers, and what belongs in each | accepted |
 | [0012](0012-windows-backend-deferred.md) | Windows backend deferred; no build targets | accepted |
 | [0013](0013-core-and-btf.md) | CO-RE: build once, BTF is the contract | accepted |
-| [0014](0014-cpp-coding-standard.md) | C++ style: vendored Core Guidelines skill, repository decisions win | accepted |
+| [0014](0014-cpp-coding-standard.md) | C++ style: vendored Core Guidelines skill, repository decisions win | superseded by 0017 |
 | [0015](0015-observability.md) | Observability: injected diagnostics sink, structured records, bounded tail | accepted |
 | [0016](0016-kernel-boundary-loss-tail.md) | Kernel-boundary loss: counted when reported, reconciled when not | accepted |
+| [0017](0017-cpp-style-skill-removed.md) | C++ style: vendored skill removed; AGENTS.md and .clang-tidy carry the standard | accepted |
 
 ## Corrections to the source documents
 

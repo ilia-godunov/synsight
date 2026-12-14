@@ -63,11 +63,11 @@ maintained in `tasks.md` and dies with the archive.
 
 ## The C++ standard
 
-C++ code follows `.claude/skills/cpp-coding-standards/SKILL.md` — a vendored,
-MIT-licensed digest of the C++ Core Guidelines — with the overrides recorded in
-`PROVENANCE.md` (PascalCase types, snake_case methods/members, `ErrorCode` at the
-boundary, `.hpp` + `#pragma once`). `bpf/` is C and out of scope; the root
-`.clang-tidy` enforces the naming mechanically (ADR-0014).
+C++ code follows the repository's own conventions — PascalCase types, snake_case
+methods/members, `ErrorCode` at the boundary, `.hpp` + `#pragma once` (decided
+in ADR-0014, kept by ADR-0017 after the vendored skill was removed) — with
+`bpf/` as C out of scope. The root `.clang-tidy` enforces the naming
+mechanically.
 
 ## Host and privileges
 

@@ -113,13 +113,11 @@ table), plus the execution mechanics above.
 
 ## C++ style
 
-C++ code follows `.claude/skills/cpp-coding-standards/SKILL.md` (a vendored,
-MIT-licensed digest of the C++ Core Guidelines). Where that skill conflicts with
-`SPEC.md`, the openspec specs, ADR-0004 or the existing public API, those win;
-`PROVENANCE.md` next to the skill is the list of known overrides (PascalCase types
-and snake_case methods/members, `ErrorCode` at the API boundary instead of escaping
-exceptions, `.hpp` and `#pragma once`). `bpf/` is C and out of scope, and
-`.clang-tidy` at the repository root enforces the naming conventions mechanically.
+C++ code follows the repository's own conventions, decided in ADR-0014 and kept
+by ADR-0017 after the vendored skill was removed: PascalCase types, snake_case
+methods/members, `ErrorCode` at the API boundary instead of escaping exceptions,
+`.hpp` + `#pragma once`. `bpf/` is C and out of scope, and `.clang-tidy` at the
+repository root enforces the naming conventions mechanically.
 
 ## Specification order
 

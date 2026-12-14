@@ -1,7 +1,14 @@
-# Enforces the naming conventions of .claude/skills/cpp-coding-standards/SKILL.md
-# as overridden by its PROVENANCE.md and ADR-0004 (SynSight public API). Valid
-# for clang-tidy 18. bpf/ is C and out of scope.
-Checks: '-*,cppcoreguidelines-*,modernize-*,bugprone-*,performance-*,readability-identifier-naming'
+# Enforces the repository's naming conventions (ADR-0014, kept by ADR-0017):
+# PascalCase types, snake_case functions/variables/members. Valid for
+# clang-tidy 18. bpf/ is C and out of scope.
+#
+# Deliberately naming-only: the repository standard is the naming conventions,
+# not the broader C++ Core Guidelines opinions. The earlier
+# `-*,cppcoreguidelines-*,modernize-*,bugprone-*,performance-*,…` line pulled
+# in 438 diagnostics (262× modernize-use-trailing-return-type alone) that no
+# ADR adopted; wiring clang-tidy into verify.sh exposed it. Naming is what the
+# docs claim is enforced, so naming is what the gate checks.
+Checks: '-*,readability-identifier-naming'
 CheckOptions:
   - key: readability-identifier-naming.ClassCase
     value: CamelCase

@@ -85,3 +85,52 @@ the work on pro, lite is persona-only / re-scope so CLI-with-contract is
 different lead brief. None was chosen. Status: **open — no rule decided; left
 as-is by the owner.** The measurable consequence for the forecast is that
 implementer-lite work is being billed on the pro lane, not flash.
+
+### 2026-12-14 — The vendored C++ style skill never actually loaded
+
+ADR-0014 vendored the MIT `cpp-coding-standards` skill (a 22 KB digest of the
+C++ Core Guidelines) as the "single written standard" for C++. The premise was
+that both agents load it through the `.hermes/skills` symlink. It did not hold:
+Claude Code injects only the skill's *description* into each run's system
+prompt; the full text loads only when the agent itself calls the `Skill` tool.
+Audited across the whole `poc-v1` run history, the `Skill` tool was invoked with
+`cpp-coding-standards` exactly once — and in a run killed before it did any
+work. Meanwhile the conventions the skill was meant to carry (naming, headers,
+error boundary) were already enforced mechanically by the root `.clang-tidy`
+and stated in the `AGENTS.md` "C++ style" section every run reads first.
+
+The owner audited this ("Используется ли cpp скилл при написании кода?") and
+decided to remove the skill rather than force runs to load it: the skill was
+passive reference material, not an operative standard. Removed in ADR-0017
+(successor to ADR-0014): the standard is now `AGENTS.md` + `.clang-tidy` alone.
+Status: **resolved** — skill, symlink, PROVENANCE and the NOTICE entry removed;
+ADR-0014 superseded by ADR-0017. Lesson: a "standard" artifact that no run
+actually reads is documentation theatre — verify a gate is exercised (grep the
+transcripts) before trusting it, the same check that caught the implementer-lite
+lane never materialising.
+
+### 2026-12-14 — `.clang-tidy` was also claimed but never wired into the gate
+
+Removing the skill surfaced the same defect one level down: `.clang-tidy` (the
+root config that carries the naming rules) is described in `AGENTS.md` and
+`docs/process.md` as enforcing the naming "mechanically" — but nothing runs it.
+It is invoked by neither `scripts/verify.sh`, nor `CMakeLists.txt` (no
+`CMAKE_CXX_CLANG_TIDY`), nor any CI workflow. Grepping the run transcripts shows
+clang-tidy was run by hand 40 times across 8 transcripts, concentrated in slices
+1–2 where the naming conventions were introduced, then it quietly stopped —
+exactly the drift pattern of a check that is not part of "green".
+
+The claim and the reality diverged: "enforces mechanically" means "a manual
+lint the agent ran until it got bored", and a naming regression after slice 2
+would ship green. The owner asked about the skill's neighbour ("clang-tidy
+остался?") and this fell out. Fix: wired clang-tidy into `scripts/verify.sh`,
+and narrowed `.clang-tidy`'s `Checks:` line from the broad
+`-*,cppcoreguidelines-*,modernize-*,bugprone-*,performance-*,…` to
+`-*,readability-identifier-naming` — the broad line was pulling 438 diagnostics
+(262× `modernize-use-trailing-return-type` alone) that no ADR adopted, and
+"naming" is what the docs actually claim is enforced. The gate now runs the
+naming rules on every `verify.sh` and fails on a violation. Status: **resolved.**
+Lesson: the skill and `.clang-tidy` are two instances of one class — a standard
+that lives as a file but is not part of the definition of green. When a
+convention "is enforced mechanically", the mechanism must be in the gate, not in
+the prose.

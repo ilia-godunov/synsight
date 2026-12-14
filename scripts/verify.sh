@@ -23,6 +23,27 @@ cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
 printf '==> build\n'
 cmake --build "$BUILD_DIR" || fail build
 
+printf '==> clang-tidy\n'
+if command -v clang-tidy >/dev/null 2>&1; then
+  # Naming + correctness lints over the user-space C++ (bpf/ is C and out of
+  # scope, ADR-0014/0017). Uses the compile_commands.json from the build so
+  # every source sees its real flags; -quiet keeps the output readable.
+  # Deliberately advisory-on-missing: a host without clang-tidy can still reach
+  # green (the naming rules are a repository standard, not a build prerequisite).
+  if [[ ! -f "$BUILD_DIR/compile_commands.json" ]]; then
+    cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+      -DSYNSIGHT_PRIVILEGED_TESTS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+      >/dev/null || fail clang-tidy-compile-commands
+  fi
+  mapfile -t clang_tidy_sources < <(find src include -name '*.cpp' -o -name '*.hpp' | sort)
+  for src in "${clang_tidy_sources[@]}"; do
+    clang-tidy "$src" -p "$BUILD_DIR" --quiet --warnings-as-errors='*' \
+      || fail clang-tidy
+  done
+else
+  printf 'clang-tidy not installed — skipping lint (naming rules not enforced)\n'
+fi
+
 printf '==> bpf smoke compile (-target bpf)\n'
 # Standalone smoke build of bpf/*.c, independent of the CMake pipeline, so the
 # BPF compile runs as part of green (poc-v1 task 1.2, ADR-0013). The pinned

@@ -20,6 +20,3 @@ Third-party components, all dynamically linked or header-only:
   * libelf (elfutils) — LGPL-3.0; kept as a dynamic system dependency.
   * zlib — zlib licence; dynamic system dependency.
   * CLI11 — BSD-3-Clause (header-only, if used by the CLI).
-  * C++ coding standards skill (.claude/skills/cpp-coding-standards/) — (c) 2026
-    Affaan Mustafa, MIT licence, from github.com/affaan-m/ECC at commit 4ad5756,
-    vendored unmodified; see PROVENANCE.md.

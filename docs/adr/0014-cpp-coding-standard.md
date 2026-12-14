@@ -1,6 +1,6 @@
 # ADR-0014 — C++ style: vendored Core Guidelines skill, repository decisions win
 
-- **Status:** accepted
+- **Status:** superseded by 0017
 - **Date:** 2026-12-14
 - **Deciders:** Ilia Godunov (owner), Hermes (orchestrator)
 - **Related:** ADR-0004 (stop/error contract), ADR-0002 (licensing)

@@ -46,6 +46,18 @@ All dates 2026-12-14. Commits are the durable trace; this is the readable shape.
 7. **Release gate** — install rules, version 0.1.0, `scripts/build-release.sh`;
    SS-16 link-wording fix and the GPL-2.0 licence text added (`04e979a`,
    `cbaf12e`).
+8. **Archive and docs** — `poc-v1` archived (8 specs promoted to
+   `openspec/specs/`, `f1c0135`); `docs/process.md` and `docs/history/README.md`
+   written (`d4443e2`); `docs/building.md` (`59735c9`).
+9. **`openspec` made optional** — a fresh clone builds and runs the CLI without
+   it; `verify.sh` skips spec validation when absent (`008c014`).
+10. **v0.1.0 release** — GitHub pre-release with `synsight-cli`, `libsynsight.a`
+    and a tarball (`v0.1.0` tag); repo made public; README Install section.
+11. **Post-archive fixes** — `check` distinguishes `unreadable` tracepoints from
+    `absent` (`a284efb`); the vendored `cpp-coding-standards` skill removed
+    (ADR-0017 supersedes ADR-0014 — it never actually loaded, audited from the
+    transcripts) and `.clang-tidy` wired into `verify.sh` so the naming rules
+    are enforced by the gate, not just described in prose.
 
 ## Where the live documents are
 
