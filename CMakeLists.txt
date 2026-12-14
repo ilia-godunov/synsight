@@ -27,9 +27,13 @@ add_library(synsight STATIC
   src/core/sync_merge.cpp
   src/core/tracker.cpp
   src/core/udp_expiry_timer.cpp
+  src/linux/bpf_loader.cpp
+  src/linux/bpf_stream.cpp
   src/linux/linux_backend.cpp
   src/linux/netlink_diag.cpp
   src/linux/proc_walk.cpp
+  src/linux/stream_attribution.cpp
+  src/linux/stream_event.cpp
 )
 target_include_directories(synsight PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -37,6 +41,7 @@ target_include_directories(synsight PUBLIC
 target_include_directories(synsight PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core
   ${CMAKE_CURRENT_SOURCE_DIR}/src/linux
+  ${CMAKE_CURRENT_SOURCE_DIR}/bpf  # synsight_bpf.h: the shared wire format
 )
 target_compile_options(synsight PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -44,6 +49,11 @@ target_compile_options(synsight PRIVATE -Wall -Wextra -Wpedantic)
 # of the static library need the threading runtime too.
 find_package(Threads REQUIRED)
 target_link_libraries(synsight PUBLIC Threads::Threads)
+
+# The Linux stream consumer (slice 4) links libbpf (BSD-2-Clause system
+# dependency per ADR-0002); static-library consumers inherit the link dep.
+find_library(SYNSIGHT_LIBBPF_LIB NAMES bpf REQUIRED)
+target_link_libraries(synsight PRIVATE ${SYNSIGHT_LIBBPF_LIB})
 
 # --- BPF object pipeline (design.md Decision 7; ADR-0002, ADR-0013) ---------
 # bpf/*.c (GPL-2.0-only C) is compiled by clang-18 for the BPF target; bpftool
@@ -80,9 +90,12 @@ foreach(bpf_source IN LISTS SYNSIGHT_BPF_SOURCES)
   )
 
   # bpftool gen skeleton writes to stdout only, hence the shell redirect.
+  # The generated C identifiers get the "_skel" suffix: a skeleton named
+  # "synsight" would collide with the synsight namespace of the library it
+  # links into.
   add_custom_command(
     OUTPUT "${bpf_skeleton}"
-    COMMAND sh -c "\"${SYNSIGHT_BPFTOOL}\" gen skeleton \"${bpf_object}\" name \"${bpf_name}\" > \"${bpf_skeleton}\""
+    COMMAND sh -c "\"${SYNSIGHT_BPFTOOL}\" gen skeleton \"${bpf_object}\" name \"${bpf_name}_skel\" > \"${bpf_skeleton}\""
     DEPENDS "${bpf_object}"
     VERBATIM
     COMMENT "BPF: bpftool gen skeleton ${bpf_name}"
@@ -111,9 +124,9 @@ file(APPEND "${SYNSIGHT_BPF_ANCHOR}"
 foreach(bpf_source IN LISTS SYNSIGHT_BPF_SOURCES)
   get_filename_component(bpf_name "${bpf_source}" NAME_WE)
   file(APPEND "${SYNSIGHT_BPF_ANCHOR}"
-"  struct ${bpf_name}* ${bpf_name}_skel = ${bpf_name}__open();\n"
+"  struct ${bpf_name}_skel* ${bpf_name}_skel = ${bpf_name}_skel__open();\n"
 "  if (${bpf_name}_skel != nullptr) {\n"
-"    ${bpf_name}__destroy(${bpf_name}_skel);\n"
+"    ${bpf_name}_skel__destroy(${bpf_name}_skel);\n"
 "  }\n")
 endforeach()
 file(APPEND "${SYNSIGHT_BPF_ANCHOR}" "}\n")
@@ -144,6 +157,7 @@ function(synsight_add_unit_test name)
   target_include_directories(${name} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core
     ${CMAKE_CURRENT_SOURCE_DIR}/src/linux
+    ${CMAKE_CURRENT_SOURCE_DIR}/bpf  # synsight_bpf.h via stream_event.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit
   )
   add_test(NAME unit.${name} COMMAND ${name})
@@ -152,17 +166,30 @@ endfunction()
 # One executable per e2e test file, registered as e2e.<name>. The slice-3
 # snapshot e2e is unprivileged and runs in the default suite; capability-gated
 # e2e tests are tagged by LABEL here and excluded by default when they land
-# with task 6.2 (ADR-0005).
+# with task 6.2 (ADR-0005). The binaries live under <build>/e2e/ so
+# scripts/apply-caps.sh's path patterns name them (ADR-0005, task 1.3).
 function(synsight_add_e2e_test name)
   add_executable(${name} tests/e2e/${name}.cpp)
   target_link_libraries(${name} PRIVATE synsight)
   target_include_directories(${name} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core
     ${CMAKE_CURRENT_SOURCE_DIR}/src/linux
+    ${CMAKE_CURRENT_SOURCE_DIR}/bpf  # synsight_bpf.h via stream_event.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit
   )
+  set_target_properties(${name} PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/e2e")
   add_test(NAME e2e.${name} COMMAND ${name})
   set_tests_properties(e2e.${name} PROPERTIES LABELS e2e)
+endfunction()
+
+# Capability-gated e2e test (ADR-0005): the binary gets the capability set
+# from scripts/apply-caps.sh, and the test is registered but excluded from
+# the default run. Task 6.2 replaces this exclusion with the tagged-suite
+# mechanism; until then the binary is run explicitly.
+function(synsight_add_privileged_e2e_test name)
+  synsight_add_e2e_test(${name})
+  set_tests_properties(e2e.${name} PROPERTIES DISABLED TRUE)
 endfunction()
 
 synsight_add_unit_test(placeholder_test)
@@ -180,4 +207,10 @@ synsight_add_unit_test(test_udp_idle_timeout)
 synsight_add_unit_test(test_netlink_diag_parser)
 synsight_add_unit_test(test_proc_walk)
 synsight_add_unit_test(test_snapshot_independent_of_session)
+synsight_add_unit_test(test_lost_counter)
+synsight_add_unit_test(test_bpf_grade)
+synsight_add_unit_test(test_stream_attribution)
+synsight_add_unit_test(test_stream_event_decode)
+synsight_add_unit_test(test_partial_capability_session)
 synsight_add_e2e_test(test_snapshot_e2e)
+synsight_add_privileged_e2e_test(test_stream_e2e)

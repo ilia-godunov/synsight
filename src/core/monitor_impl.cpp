@@ -315,7 +315,7 @@ ErrorCode MonitorImpl::start() {
 
   std::unique_ptr<StreamSource> source;
   ErrorCode code = backend_->start_stream(source);
-  if (code != ErrorCode::Ok) {
+  if (code != ErrorCode::Ok && code != ErrorCode::PartialCapability) {
     SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::start",
                    std::string("start outcome: ") + error_code_name(code));
     abort_session_start();
@@ -346,9 +346,11 @@ ErrorCode MonitorImpl::start() {
       state_ = State::Running;
     }
   }
+  // PartialCapability means the session runs, degraded (ADR-0013): the code
+  // is the outcome, the source is live, and the caller decides.
   SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::start",
-                 "start outcome: Ok");
-  return ErrorCode::Ok;
+                 std::string("start outcome: ") + error_code_name(code));
+  return code;
 }
 
 ErrorCode MonitorImpl::start_sync(Snapshot& snapshot) {
@@ -364,7 +366,7 @@ ErrorCode MonitorImpl::start_sync(Snapshot& snapshot) {
   // attach and staging.
   std::unique_ptr<StreamSource> source;
   ErrorCode code = backend_->start_stream(source);
-  if (code != ErrorCode::Ok) {
+  if (code != ErrorCode::Ok && code != ErrorCode::PartialCapability) {
     SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::start_sync",
                    std::string("start_sync outcome: ") + error_code_name(code));
     abort_session_start();
@@ -373,16 +375,18 @@ ErrorCode MonitorImpl::start_sync(Snapshot& snapshot) {
   source_ = std::move(source);
 
   // Phase 2: walk. Stream events arriving during the walk are staged by the
-  // collector; the delivery gate stays closed.
+  // collector; the delivery gate stays closed. The walk's outcome is
+  // reported in its own variable: `code` still carries the stream's grade
+  // (PartialCapability must reach the caller, ADR-0013).
   SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core",
                  "MonitorImpl::spawn_collector", "starting collector thread");
   spawn_collector();
-  code = backend_->take_snapshot(snapshot);
-  if (code != ErrorCode::Ok) {
+  const ErrorCode walk_code = backend_->take_snapshot(snapshot);
+  if (walk_code != ErrorCode::Ok) {
     SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::start_sync",
-                   std::string("start_sync outcome: ") + error_code_name(code));
+                   std::string("start_sync outcome: ") + error_code_name(walk_code));
     abort_sync_walk();
-    return code;
+    return walk_code;
   }
   for (ConnectionInfo& record : snapshot) {
     record.is_external = classifier_.is_external(record.remote.address);
@@ -428,8 +432,8 @@ ErrorCode MonitorImpl::start_sync(Snapshot& snapshot) {
     }
   }
   SYNSIGHT_TRACE(&trace_context_, DiagnosticsSeverity::Info, "core", "Monitor::start_sync",
-                 "start_sync outcome: Ok");
-  return ErrorCode::Ok;
+                 std::string("start_sync outcome: ") + error_code_name(code));
+  return code;
 }
 
 ErrorCode MonitorImpl::take_snapshot(Snapshot& snapshot) {

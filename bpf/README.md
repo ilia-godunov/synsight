@@ -26,7 +26,8 @@ cannot be invented later.
 
 | File | Purpose |
 | --- | --- |
-| `synsight_placeholder.bpf.c` | trivial `sys_enter_openat` tracepoint proving the build pipeline (poc-v1 task 1.1); replaced by the real programs in task 4.1 |
+| `synsight.bpf.c` | the stream programs (poc-v1 task 4.1, design.md Decisions 6/7): `sock:inet_sock_set_state` TCP lifecycle with the SYN_SENT outbound filter, `udp_sendmsg` fentry with kprobe-by-symbol fallback, `sched:sched_process_exec` / `sched:sched_process_exit` exec cache |
+| `synsight_bpf.h` | shared wire format between the BPF programs and the user-space consumer: the perf-buffer event, the exec-cache key/value, the constants both sides agree on |
 | `vmlinux.h` | pinned kernel type context (see above) |
 
 ## Build

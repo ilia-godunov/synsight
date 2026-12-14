@@ -124,6 +124,9 @@ struct FakeBackendState {
   // Script run inside take_snapshot (the walk): emits records mid-walk.
   std::function<void(class FakeBackend&)> on_walk;
   synsight::ErrorCode walk_code{synsight::ErrorCode::Ok};
+  // The stream start outcome; PartialCapability scripts the degraded attach
+  // (ADR-0013: the source is live, the session runs).
+  synsight::ErrorCode stream_code{synsight::ErrorCode::Ok};
   std::uint64_t os_dropped{0};
 };
 
@@ -143,7 +146,7 @@ class FakeBackend final : public synsight::detail::PlatformBackend {
   synsight::ErrorCode start_stream(
       std::unique_ptr<synsight::detail::StreamSource>& out) override {
     out = std::make_unique<FakeSource>(channel_);
-    return synsight::ErrorCode::Ok;
+    return state_->stream_code;
   }
 
   void stop_stream() override {

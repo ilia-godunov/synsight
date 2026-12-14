@@ -172,25 +172,57 @@ document.
 
 ## 4. Linux backend — stream (`bpf/`, `src/linux/`)
 
-- [ ] 4.1 BPF programs: TCP `inet_sock_set_state` tracepoint (attempt at
+- [x] 4.1 BPF programs: TCP `inet_sock_set_state` tracepoint (attempt at
   `SYN_SENT`, established, close), UDP `udp_sendmsg` fentry with
   kprobe-by-symbol fallback, `sched_process_exec` / `sched_process_exit`
   tracepoints; outbound-only filter via `SYN_SENT` (SS-3, ADR-0013,
   design.md Decisions 6/7). GPL-2.0-only SPDX on every file. Verify:
-  `clang -target bpf` compiles; skeleton generates.
-- [ ] 4.2 libbpf consumer with a perf buffer; `dropped_os_buffer` reported as the
+  `clang -target bpf` compiles; skeleton generates. — Evidence:
+  `scripts/verify.sh` green including the "bpf smoke compile (-target bpf)"
+  step (`build/bpf-smoke/synsight.bpf.o` produced); the CMake bpftool pipeline
+  generated `build/bpf/synsight.skel.h` (`synsight_skel__open/load/attach`);
+  `SPDX-License-Identifier: GPL-2.0-only` on line 1 of every `bpf/` file.
+- [x] 4.2 libbpf consumer with a perf buffer; `dropped_os_buffer` reported as the
   delta of the perf-buffer lost counter, not the absolute (SS-9, design.md
   Decision 7). Verify: unit test on the delta computation; e2e exercises the
-  load path.
-- [ ] 4.3 Graded attach: fentry primary, kprobe fallback, `PartialCapability` on
+  load path. — Evidence: `unit.test_lost_counter` green (per-record deltas
+  accumulate: record(10)+record(0)+record(20) → `take_pending() == 30` then 0,
+  lifetime total 30; across-sweep sums 5 then 153, total 158; `2^64-3 + 5`
+  exact); `./build/e2e/test_stream_e2e` exit 0 — the real skeleton loads and
+  attaches, events cross the real perf buffer (TCP attempt→established→close
+  in order, connected-UDP datagram → `UdpFlowAnnounced`).
+- [x] 4.3 Graded attach: fentry primary, kprobe fallback, `PartialCapability` on
   UDP attach failure, `BtfNotAvailable` when BTF is absent, `InsufficientPrivileges`
   without the capability set (ADR-0013, SPEC §7). Verify: `check` reports the
-  taken path; e2e runs degraded under partial capability.
-- [ ] 4.4 Stream-side attribution: `(pid, start_boottime)` identity in the event,
+  taken path; e2e runs degraded under partial capability. — Evidence:
+  `unit.test_bpf_grade` green (BTF absent → `BtfNotAvailable` regardless of
+  caps; `Ok` only with BTF + CAP_BPF + CAP_PERFMON; either cap missing →
+  `InsufficientPrivileges`; `UdpAttachPath::Fentry`/`Kprobe` → `Ok`,
+  `None` → `PartialCapability`); `unit.test_partial_capability_session` green
+  (scripted `PartialCapability`: `start()` and `start_sync()` run degraded —
+  `is_running()` true, TCP/UDP events and the snapshot still flow;
+  `BtfNotAvailable`/`InsufficientPrivileges`: start refused, restart works once
+  cleared); the stream e2e accepts `Ok` or `PartialCapability` at start
+  (`tests/e2e/test_stream_e2e.cpp:227,339,401`) and asserts the diagnostics
+  ring carries the taken attach path — a `linux`/`attach` record plus the
+  `Monitor::start` outcome record — the same record slice-5's `check` prints.
+  (The e2e ran `Ok` on this host: fentry attached, so the degraded run is the
+  unit-tested path; `check` itself is task 5.1.)
+- [x] 4.4 Stream-side attribution: `(pid, start_boottime)` identity in the event,
   path/short-name from the exec-tracepoint cache with an exit grace window, `/proc`
   fallback for pre-existing processes, completeness mark when both fail (SS-5,
   design.md Decision 6). Verify: e2e test for a short-lived process whose event
-  outlives it.
+  outlives it. — Evidence: `unit.test_stream_attribution` green (cache hit
+  serves path/short name/`Complete`; truncated path → `PartialMetadata`;
+  `/proc` fallback resolves a pre-existing process; start-time mismatch →
+  `ProcessExited`, the reused-PID occupant's path is not attached; grace
+  predicate `exec_entry_expired` at the boundary); `unit.test_stream_event_decode`
+  green (event carries pid + quantised `start_boottime`; pid-0 event delivered
+  marked, not dropped); `test_short_lived_process` in
+  `./build/e2e/test_stream_e2e` (exit 0): the child execs (path captured by the
+  exec cache), connects, closes and exits, the parent reaps it before waiting —
+  attempt/established/close all still carry pid, quantised start time, exe path,
+  short name and `Complete`, no `ProcessExited`.
 
 ## 5. CLI (`src/cli.cpp`)
 

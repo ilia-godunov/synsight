@@ -7,6 +7,9 @@
 #include <utility>
 #include <vector>
 
+#include "bpf_loader.hpp"
+#include "bpf_stream.hpp"  // BpfStreamSource must be complete: start_stream
+                           // hands the source out of the BpfStream wrapper
 #include "diagnostics_trace.hpp"
 #include "netlink_diag.hpp"
 #include "proc_walk.hpp"
@@ -100,7 +103,41 @@ synsight::ErrorCode LinuxBackend::take_snapshot(synsight::Snapshot& snapshot) {
 synsight::ErrorCode LinuxBackend::start_stream(
     std::unique_ptr<synsight::detail::StreamSource>& out) {
   out.reset();
-  return synsight::ErrorCode::InsufficientPrivileges;
+  // Outside the backend mutex: the loader's trace points must not invoke
+  // the sink under a library lock (design.md Decision 12 — a sink that
+  // calls back into the monitor cannot deadlock).
+  std::unique_ptr<BpfStream> stream;
+  const synsight::ErrorCode code =
+      start_bpf_stream(stream, *proc_, tick_ns_, quantum_ns_, &dropped_os_total_,
+                       diagnostics_context_);
+  if (code != synsight::ErrorCode::Ok &&
+      code != synsight::ErrorCode::PartialCapability) {
+    return code;
+  }
+  out = std::unique_ptr<synsight::detail::StreamSource>(stream->source.release());
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (active_stream_ != nullptr) {
+      // One session at a time (the core's lifecycle enforces this too); the
+      // seam contract still closes the previous stream rather than leaking
+      // it.
+      active_stream_->close();
+    }
+    active_stream_ = out.get();
+  }
+  return code;
+}
+
+void LinuxBackend::stop_stream() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (active_stream_ != nullptr) {
+    active_stream_->close();
+    active_stream_ = nullptr;
+  }
+}
+
+std::uint64_t LinuxBackend::dropped_os_buffer() const {
+  return dropped_os_total_.load(std::memory_order_relaxed);
 }
 
 }  // namespace synsight::linux
