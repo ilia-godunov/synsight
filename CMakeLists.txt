@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.20)
-project(synsight LANGUAGES CXX)
+# Single source of truth for the SynSight version. It is projected into the
+# build as the SYNSIGHT_VERSION compile definition below and returned by
+# synsight::version(); no other file hard-codes the version string.
+project(synsight VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,6 +12,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Debug)
 endif()
+
+# GNU install directory variables (CMAKE_INSTALL_INCLUDEDIR/LIBDIR/BINDIR/
+# DOCDIR), used by the INSTALL_INTERFACE include path and the install rules.
+include(GNUInstallDirs)
 
 # Static library — platform-independent engine, the Linux backend behind the
 # platform seam (ADR-0007), plus the embedded BPF skeleton (BPF object pipeline
@@ -37,6 +44,7 @@ add_library(synsight STATIC
 )
 target_include_directories(synsight PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_include_directories(synsight PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core
@@ -44,6 +52,13 @@ target_include_directories(synsight PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/bpf  # synsight_bpf.h: the shared wire format
 )
 target_compile_options(synsight PRIVATE -Wall -Wextra -Wpedantic)
+
+# Project the project() VERSION into the library as a string literal macro.
+# The quotes are part of the definition so the preprocessor sees a string
+# literal (verified by synsight-cli --version and a consumer link check).
+target_compile_definitions(synsight PRIVATE
+  SYNSIGHT_VERSION="${PROJECT_VERSION}"
+)
 
 # The engine runs session threads (collector, dispatcher, timer); consumers
 # of the static library need the threading runtime too.
@@ -264,3 +279,45 @@ target_link_libraries(synsight-bench PRIVATE synsight)
 target_compile_options(synsight-bench PRIVATE -Wall -Wextra -Wpedantic)
 set_target_properties(synsight-bench PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bench")
+
+# --- Installation (poc-v1 packaging) ----------------------------------------
+# User-space install surface only (SS-16, ADR-0002):
+#   * public headers from include/synsight/ (the complete public API; no
+#     platform headers, no generated BPF skeleton headers),
+#   * libsynsight.a (the static library with the embedded BPF objects),
+#   * synsight-cli,
+#   * LICENSE and NOTICE in the doc dir (NOTICE explains the two-licence split,
+#     ADR-0002 Consequences).
+# Never installed: tests, benchmarks, bpf/ sources or generated bpf/*.skel.h
+# headers. No install rule grants capabilities or setuid bits: capabilities
+# are applied only to build-tree binaries by scripts/apply-caps.sh (ADR-0005).
+#
+# Release build recipe (kept out of the README by design):
+#   scripts/build-release.sh          # Release configure + build in build-rel/
+#   cmake --install build-rel --prefix <prefix>
+# scripts/verify.sh remains the Debug hermetic definition of green.
+
+set(SYNSIGHT_PUBLIC_HEADERS
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/synsight/connection.hpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/synsight/diagnostics.hpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/synsight/error_code.hpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/synsight/monitor.hpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/synsight/monitor_config.hpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/synsight/network_event.hpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/synsight/synsight.hpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/synsight/version.hpp"
+)
+
+install(FILES ${SYNSIGHT_PUBLIC_HEADERS}
+  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/synsight")
+
+install(TARGETS synsight
+  ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+
+install(TARGETS synsight-cli
+  RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+
+install(FILES
+  "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+  "${CMAKE_CURRENT_SOURCE_DIR}/NOTICE"
+  DESTINATION "${CMAKE_INSTALL_DOCDIR}")
