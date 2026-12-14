@@ -8,6 +8,20 @@ actioned until the owner decides. This is distinct from
 
 ## Entries
 
+### 2026-12-14 — Orchestrator re-performed a role three times in one session
+
+The same category error appeared three times, each caught by the owner: (1) the
+orchestrator root-caused a red run by reading `src/` itself instead of handing
+the symptom to a run; (2) the orchestrator re-ran `verify.sh`/`clang-tidy`
+instead of commissioning the `qa` role; (3) the orchestrator planned to launch
+`qa` as a separate top-level run instead of having the run lead delegate it.
+The pattern: any time a role (`implementer` fixing, `qa` verifying, `reviewer`
+checking, `architect` writing docs) owns an action, the orchestrator performing
+it "to be faster" or "to be sure" is the bug, not diligence. The roles exist in
+`AGENTS.md` precisely to absorb those actions; the orchestrator's job is to
+commission and read, not to execute. Status: resolved; three rules in the
+delegation skill now say so, and the slice briefs require `@qa` delegation.
+
 ### 2026-12-14 — Red runs were being root-caused by the orchestrator, not a run
 
 The orchestrator, on a red delegated run, began reading the failing backend
