@@ -1,13 +1,15 @@
 # SynSight
 
+![status: non-functional](https://img.shields.io/badge/status-non--functional-red)
+
 `libsynsight` is a C++20 static library that reports the network connections and
 flows owned by processes, as a point-in-time snapshot and as a live event stream.
 `synsight-cli` is a diagnostic front end used to exercise and measure it.
 
 Linux is the implementation target. Windows is carried as an interface only (see
-`docs/adr/0010-windows-backend-deferred.md`).
+`docs/adr/0012-windows-backend-deferred.md`).
 
-Status: pre-implementation. The agreed scope, requirements and non-goals are in
+Status: in progress. The agreed scope, requirements and non-goals are in
 [`SPEC.md`](SPEC.md); the capability specifications live in `openspec/` and are
 the source of truth for implementation.
 
@@ -16,6 +18,12 @@ the source of truth for implementation.
 This is a teaching project for agent-driven development: the code is written by
 Claude Code under OpenSpec, and the human-visible rules, decision records and
 history are first-class artifacts rather than chat residue.
+
+The project's meta-goal is to study and demonstrate agent-driven development
+itself: the product (the library, the CLI, the tests) and the process that
+produced it (the specs, ADRs, task files and run history) are equally part of
+the deliverable, so a reader can reconstruct not just what was built but how a
+sequence of scoped agent runs built it.
 
 - `SPEC.md` — the product agreement with the project owner.
 - `openspec/` — capability specs, changes and task files.
