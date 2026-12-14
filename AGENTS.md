@@ -15,6 +15,17 @@ scripts/apply-caps.sh build                             # capabilities for privi
 `scripts/verify.sh` is the only definition of "green". A task is not done because
 the code compiles.
 
+> **Input limits and per-model settings:** what differs from the installed defaults is
+> recorded in `docs/agents/settings.md`; work that hits a limit is described in
+> `docs/agents/learned-limits.md`. Write both here rather than leaving the knowledge in
+> the working session — this file is read at the start of every run, and that is why a
+> correction has to land here to be worth anything. Leave the defaults alone where they
+> work; add a note with evidence, and a concrete workaround.
+
+Nothing is deleted wholesale to get past a limit. If a cap blocks the work, record
+it, name the scope of the exemption, and decide it deliberately — an unexplained
+relaxation is indistinguishable from a mistake later.
+
 ## Layout
 
 | Path | Holds |
