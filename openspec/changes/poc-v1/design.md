@@ -158,10 +158,14 @@ RSS growth" invariant forbids an unbounded one; capacity is caller-configurable.
 
 Loss is counted at the ownership-transfer point, and only there:
 
-- Kernel-side loss: the backend reads the perf-buffer lost-sample counter and
-  reports the **delta** as `dropped_os_buffer` — the kernel counter is
-  cumulative, and reporting it as an absolute would count one dropped event many
-  times, violating SS-9's "counted exactly once".
+- Kernel-side loss: the backend consumes the perf buffer's per-record
+  `PERF_RECORD_LOST` notifications through libbpf's lost callback and adds
+  each record's count to `dropped_os_buffer` — one record per lost-sample
+  notification, each carrying its own count rather than a cumulative total,
+  so a dropped event is counted exactly once (SS-9's "counted exactly once")
+  by construction. There is no cumulative counter to subtract: the
+  `perf_event_mmap_page` of the 6.8 target has no lost field, so the LOST
+  records are the exposed loss mechanism on the whole support range.
 - Library-side loss: when an enqueue fails, `dropped_internal_queue` increments at
   the discard.
 
@@ -308,9 +312,11 @@ once at exec).
 Locked by ADR-0013: CO-RE delivery, `bpftool gen skeleton` embedded in
 `libsynsight.a`, pinned `vmlinux.h` (kernel 6.8.0-155-generic recorded beside
 it), `bpf_core_field_exists()` probes for optional fields, graded attach
-(fentry on `udp_sendmsg`/`udpv6_sendmsg` falling back to kprobe by symbol;
-tracepoints `sock:inet_sock_set_state`, `sched:sched_process_exec`,
-`sched:sched_process_exit`), explicit `BtfNotAvailable`. Design shape:
+(fentry on `udp_sendmsg` — the IPv6 path reaches it through the kernel's
+`udpv6_sendmsg` wrapper, so one attach point covers both families — falling
+back to kprobe by symbol; tracepoints `sock:inet_sock_set_state`,
+`sched:sched_process_exec`, `sched:sched_process_exit`), explicit
+`BtfNotAvailable`. Design shape:
 
 - Build pipeline: clang-18 compiles `bpf/*.c` for the BPF target; `bpftool gen
   skeleton` emits the C skeleton header into the build tree; a `src/linux/` TU
@@ -318,15 +324,23 @@ tracepoints `sock:inet_sock_set_state`, `sched:sched_process_exec`,
   — no runtime `.o`, no on-target compiler (ADR-0013, SS-14). `bpf/` is
   GPL-2.0-only with SPDX lines on every file (ADR-0002, AGENTS.md).
 - Kernel buffer: **perf buffer, not ring buffer** — the perf buffer's
-  lost-sample counter is the `dropped_os_buffer` source (SS-9). A ring buffer
-  would be faster but overwrites silently, which SS-9 defines as a defect.
+  per-record lost-sample notifications are the `dropped_os_buffer` source
+  (SS-9). A ring buffer would be faster but overwrites silently, which SS-9
+  defines as a defect.
 - Outbound filter: a tuple is reported only if the BPF side observed it pass
   through `SYN_SENT` (a state only `connect()` produces); inbound sockets
   transition `SYN_RECV → ESTABLISHED` and are never marked, so only outbound
   connections are reported (tcp-events spec). The TCP lifecycle events derive
-  from `inet_sock_set_state` transitions (attempt at `SYN_SENT`, established at
-  `ESTABLISHED`, close at `TCP_CLOSE`); UDP events derive from the
-  `udp_sendmsg` fentry — outbound by construction, since only sends fire it.
+  from `inet_sock_set_state` transitions: the attempt is marked at `SYN_SENT`
+  (recording the attempt timestamp) and emitted at the socket's first later
+  transition — established, or the teardown of a failed attempt — when the
+  local port exists, because the kernel stores `SYN_SENT` before assigning
+  it; established at `ESTABLISHED`; close at the first teardown transition,
+  not `TCP_CLOSE` specifically — the graceful close path reaches `FIN_WAIT1`
+  and never `TCP_CLOSE`, so the first of
+  `FIN_WAIT1`/`CLOSING`/`CLOSE_WAIT`/`LAST_ACK`/`TCP_CLOSE` is the close. UDP
+  events derive from the `udp_sendmsg` fentry — outbound by construction,
+  since only sends fire it.
 - The UDP event carries `(pid, start_boottime, four-tuple, ts_ns)` per datagram;
   aggregation into flows happens in user space (Decision 8), not in the kernel.
 

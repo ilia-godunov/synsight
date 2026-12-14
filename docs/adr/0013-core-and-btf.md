@@ -44,8 +44,10 @@ declared support range (Ubuntu 24.04+, Debian 12+, RHEL 9+) ships BTF.
 - **Optional fields are probed, not assumed.** The BPF programs use
   `bpf_core_field_exists()` for fields that vary across kernels, so a missing field
   degrades a value to zero rather than failing the load.
-- **Attach failures are graded.** `fentry` on `udp_sendmsg`/`udpv6_sendmsg` falls
-  back to `kprobe` by symbol name; if neither attaches, TCP monitoring still starts
+- **Attach failures are graded.** `fentry` on `udp_sendmsg` — the IPv6 path
+  reaches it through the kernel's `udpv6_sendmsg` wrapper, so one attach point
+  covers both families — falls back to `kprobe` by symbol name; if neither
+  attaches, TCP monitoring still starts
   and `start()` returns `PartialCapability`. Tracepoints (`sock:inet_sock_set_state`,
   `sched:sched_process_exec`, `sched:sched_process_exit`) use a stable ABI and have
   no equivalent fallback need.
