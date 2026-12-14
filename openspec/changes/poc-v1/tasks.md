@@ -150,19 +150,25 @@ document.
 
 ## 3. Linux backend — snapshot (`src/linux/`)
 
-- [ ] 3.1 `SOCK_DIAG` dump of the socket table with TCP state and connected-UDP
+- [x] 3.1 `SOCK_DIAG` dump of the socket table with TCP state and connected-UDP
   selection (non-zero remote endpoint), no eBPF (SS-1, ADR-0010). Verify: unit
   test against a canned netlink reply; e2e test enumerates real sockets.
-- [ ] 3.2 `/proc` walk: `inode → PID` mapping from `/proc/[pid]/fd/*` symlinks,
+  (`unit.test_netlink_diag_parser` green; `e2e.test_snapshot_e2e` green 25/25
+  runs — live TCP v4/v6/v4-mapped states and connected UDP verified)
+- [x] 3.2 `/proc` walk: `inode → PID` mapping from `/proc/[pid]/fd/*` symlinks,
   path via `readlink /proc/[pid]/exe`, short name from basename (SS-5,
   design.md Decision 4). Verify: unit test on a fixture `/proc` tree.
-- [ ] 3.3 Completeness marks per record: `AccessDenied`, `process_exited`,
+  (`unit.test_proc_walk` green on the fixture tree)
+- [x] 3.3 Completeness marks per record: `AccessDenied`, `process_exited`,
   `partial_metadata`; no record dropped on enrichment failure (SS-2). Verify:
   unit test each reason; e2e confirms an unreadable path still yields a record.
-- [ ] 3.4 `take_snapshot()` wiring: valid before/during/after a session, consults
+  (each reason unit-tested, plus the undumpable-child shape; e2e confirms a
+  dumpable=0 child's accepted socket is returned Established + ProcessExited)
+- [x] 3.4 `take_snapshot()` wiring: valid before/during/after a session, consults
   only the backend, identical with or without a monitor (SS-1, ADR-0010,
   design.md Decision 2). Verify: unit test that snapshot output is unaffected by
   session state.
+  (`unit.test_snapshot_independent_of_session` green)
 
 ## 4. Linux backend — stream (`bpf/`, `src/linux/`)
 

@@ -3,6 +3,8 @@
 
 #include <mutex>
 
+#include "linux_backend.hpp"
+
 namespace synsight::detail {
 
 namespace {
@@ -16,25 +18,6 @@ std::mutex& factory_mutex() {
   static std::mutex mutex;
   return mutex;
 }
-
-// Stand-in backend until src/linux/ lands (slice 3/4). This host has no
-// unprivileged stream path (SPEC §7), so start_stream reporting
-// InsufficientPrivileges is accurate; take_snapshot returning an empty set is
-// a placeholder — the SOCK_DIAG + /proc walk replaces it with task 3.4.
-class UnprivilegedStubBackend final : public PlatformBackend {
- public:
-  ErrorCode take_snapshot(Snapshot& snapshot) override {
-    snapshot.clear();
-    return ErrorCode::Ok;
-  }
-
-  ErrorCode start_stream(std::unique_ptr<StreamSource>& out) override {
-    out.reset();
-    return ErrorCode::InsufficientPrivileges;
-  }
-
-  void stop_stream() override {}
-};
 
 }  // namespace
 
@@ -52,7 +35,11 @@ std::unique_ptr<PlatformBackend> make_backend() {
   if (factory) {
     return factory();
   }
-  return std::make_unique<UnprivilegedStubBackend>();
+  // The Linux snapshot backend (SOCK_DIAG + /proc, ADR-0010) is the default
+  // (task 3.4). Its start_stream still reports InsufficientPrivileges until
+  // the BPF stream lands with slice 4 (SPEC §7: no unprivileged stream path
+  // on this host).
+  return std::make_unique<linux::LinuxBackend>();
 }
 
 }  // namespace synsight::detail

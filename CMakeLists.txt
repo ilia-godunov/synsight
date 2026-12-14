@@ -10,8 +10,9 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Debug)
 endif()
 
-# Static library — platform-independent engine, plus the embedded BPF skeleton
-# (BPF object pipeline below, design.md Decision 7 / ADR-0013).
+# Static library — platform-independent engine, the Linux backend behind the
+# platform seam (ADR-0007), plus the embedded BPF skeleton (BPF object pipeline
+# below, design.md Decision 7 / ADR-0013).
 add_library(synsight STATIC
   src/core/address_classifier.cpp
   src/core/bounded_event_queue.cpp
@@ -25,12 +26,16 @@ add_library(synsight STATIC
   src/core/sync_merge.cpp
   src/core/tracker.cpp
   src/core/udp_expiry_timer.cpp
+  src/linux/linux_backend.cpp
+  src/linux/netlink_diag.cpp
+  src/linux/proc_walk.cpp
 )
 target_include_directories(synsight PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
 target_include_directories(synsight PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/linux
 )
 target_compile_options(synsight PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -137,9 +142,26 @@ function(synsight_add_unit_test name)
   target_link_libraries(${name} PRIVATE synsight)
   target_include_directories(${name} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/linux
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit
   )
   add_test(NAME unit.${name} COMMAND ${name})
+endfunction()
+
+# One executable per e2e test file, registered as e2e.<name>. The slice-3
+# snapshot e2e is unprivileged and runs in the default suite; capability-gated
+# e2e tests are tagged by LABEL here and excluded by default when they land
+# with task 6.2 (ADR-0005).
+function(synsight_add_e2e_test name)
+  add_executable(${name} tests/e2e/${name}.cpp)
+  target_link_libraries(${name} PRIVATE synsight)
+  target_include_directories(${name} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/linux
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit
+  )
+  add_test(NAME e2e.${name} COMMAND ${name})
+  set_tests_properties(e2e.${name} PROPERTIES LABELS e2e)
 endfunction()
 
 synsight_add_unit_test(placeholder_test)
@@ -153,3 +175,7 @@ synsight_add_unit_test(test_initial_sync)
 synsight_add_unit_test(test_monitor_slow_callback)
 synsight_add_unit_test(test_clock_anchor)
 synsight_add_unit_test(test_udp_idle_timeout)
+synsight_add_unit_test(test_netlink_diag_parser)
+synsight_add_unit_test(test_proc_walk)
+synsight_add_unit_test(test_snapshot_independent_of_session)
+synsight_add_e2e_test(test_snapshot_e2e)
