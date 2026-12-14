@@ -85,6 +85,16 @@ designs and writes the change cannot be the one that reviews it.
 - Public headers must not include platform headers. If you need one, the abstraction
   is in the wrong place.
 
+## C++ style
+
+C++ code follows `.claude/skills/cpp-coding-standards/SKILL.md` (a vendored,
+MIT-licensed digest of the C++ Core Guidelines). Where that skill conflicts with
+`SPEC.md`, the openspec specs, ADR-0004 or the existing public API, those win;
+`PROVENANCE.md` next to the skill is the list of known overrides (PascalCase types
+and snake_case methods/members, `ErrorCode` at the API boundary instead of escaping
+exceptions, `.hpp` and `#pragma once`). `bpf/` is C and out of scope, and
+`.clang-tidy` at the repository root enforces the naming conventions mechanically.
+
 ## Specification order
 
 `SPEC.md` (agreement) → `openspec/specs/<capability>/spec.md` (behaviour, source of
