@@ -16,7 +16,9 @@
 
 #include <cerrno>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <utility>
@@ -234,6 +236,36 @@ void check_own_identity(const ConnectionInfo& record) {
   CHECK(!record.is_container);
   CHECK(record.cgroup_id == 0);
   CHECK(record.completeness == Completeness::Complete);
+}
+
+// This binary is the unprivileged path (ADR-0010): it must run with no
+// effective capabilities. With cap_sys_ptrace + cap_dac_read_search the /proc
+// walk CAN read an undumpable child's fd directory, so the ProcessExited mark
+// the SS-2 assertion below depends on is absent and the test fails at the
+// completeness CHECK with no hint that the environment is at fault. Guard up
+// front so a capability mis-grant (scripts/apply-caps.sh must not grant to
+// this binary) fails here, loudly, instead of mid-run.
+void check_no_effective_caps() {
+  std::ifstream status("/proc/self/status");
+  CHECK(static_cast<bool>(status));
+  std::string line;
+  while (std::getline(status, line)) {
+    if (line.rfind("CapEff:", 0) != 0) {
+      continue;
+    }
+    if (line != "CapEff:\t0000000000000000") {
+      std::fprintf(stderr,
+                   "test_snapshot_e2e must run unprivileged (ADR-0010) but has "
+                   "effective capabilities (%s). The snapshot e2e binary must not be "
+                   "granted file capabilities — see scripts/apply-caps.sh; strip them "
+                   "with setcap -r and run again.\n",
+                   line.c_str());
+      std::exit(1);
+    }
+    return;
+  }
+  std::fprintf(stderr, "test_snapshot_e2e: CapEff line missing from /proc/self/status\n");
+  std::exit(1);
 }
 
 // --- 3.1 + 3.4: the live snapshot enumerates real sockets -----------------------
@@ -456,6 +488,7 @@ void test_unreadable_path_still_yields_record() {
 }  // namespace
 
 int main() {
+  check_no_effective_caps();
   test_live_snapshot_records();
   test_unreadable_path_still_yields_record();
   return 0;
