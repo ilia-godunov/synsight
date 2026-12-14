@@ -117,9 +117,9 @@ getcap build/synsight-cli   # confirms the set
 Then:
 
 ```sh
-./build/synsight-cli check              # now reports the stream as supported
-./build/synsight-cli monitor --duration 5s    # stream events to stdout, exit 0
-./build/synsight-cli sync --window 5s         # start_sync + agreement report
+./build/synsight-cli check                        # now reports the stream as supported
+./build/synsight-cli monitor --duration 5         # stream events to stdout, exit 0
+./build/synsight-cli sync --window 5              # start_sync + agreement report
 ```
 
 And the capability-tagged e2e suite:

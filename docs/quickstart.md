@@ -1,0 +1,90 @@
+# Quickstart — see it work in two scenarios
+
+Get `synsight-cli` onto a live Ubuntu 24.04 (amd64) machine and watch its two
+core moves: discover connections (no privileges) and stream connection events
+(needs capabilities). Build/toolchain detail lives in [`building.md`](building.md).
+
+## Get the binary
+
+**Download the pre-built release** — Ubuntu 24.04 amd64 only; not static, it
+needs `libbpf1` at runtime:
+
+```sh
+sudo apt install libbpf1
+curl -sL -o synsight-cli https://github.com/ilia-godunov/synsight/releases/latest/download/synsight-cli
+chmod +x synsight-cli
+./synsight-cli --version
+```
+
+`releases/latest/download/…` always points at the newest release; pin
+`releases/download/v0.1.1/synsight-cli` for an exact version.
+
+**Build from source** — see [`docs/building.md`](docs/building.md) for the toolchain and build steps.
+
+## Scenario 1 — discovery (`snapshot`), no privileges needed
+
+```sh
+./synsight-cli snapshot
+```
+
+The first line is the row count, then one line per connection. A good line
+has `pid=` and `short=` filled — the CLI resolved which process owns the
+socket; an empty list means no traffic right now (open a browser tab or start
+a download).
+
+Capability nuance, stated honestly: without capabilities the CLI cannot
+resolve sockets owned by other users' (or root's) processes, so those rows
+show `pid=0 completeness=process_exited` — still reported, just not attributed
+(SS-2; not a bug). To see every process fully:
+
+```sh
+sudo setcap cap_dac_read_search,cap_sys_ptrace+ep ./synsight-cli
+./synsight-cli snapshot
+```
+
+Machine-readable variant, one JSON object per line:
+
+```sh
+./synsight-cli snapshot --json | jq .
+```
+
+## Scenario 2 — monitoring (`monitor`), needs capabilities
+
+The event stream attaches eBPF programs, which stock Ubuntu forbids
+unprivileged (`unprivileged_bpf_disabled = 2`); grant the full set (it
+includes the two from scenario 1):
+
+```sh
+sudo setcap cap_bpf,cap_perfmon,cap_net_admin,cap_dac_read_search,cap_sys_ptrace+ep ./synsight-cli
+```
+
+`check` reads back what the CLI could do right now: the `tracepoints:` line
+must report `present` for all three, and the last line `stream: available`:
+
+```sh
+./synsight-cli check
+```
+
+Start the stream in one terminal, then generate traffic from a second:
+
+```sh
+./synsight-cli monitor --duration 30
+```
+
+```sh
+curl -s -o /dev/null https://example.com
+```
+
+In the first terminal you should see the curl connection as a timestamped
+`tcp attempt` → `tcp established` → `tcp close` chain, each carrying your
+process's `pid=`/`short=`; events go to stdout, the trace dump to stderr.
+
+`--duration` takes bare seconds (`--duration 30` — a suffix like `30s` is
+rejected); `sync` takes `--window N` the same way, e.g. `./synsight-cli sync --window 10`.
+
+## What is NOT a failure
+
+- `monitor` refused with `InsufficientPrivileges` (exit 3) — forgot the setcap, or the filesystem drops file capabilities (xattr-less/`nosuid` mounts).
+- `stream: unavailable (…)` in `check` before the setcap — the verdict describes the process as it runs right now.
+- A short or empty `snapshot` — no active connections; add traffic and re-run.
+- Few events in a short window — raise `--duration`, generate more traffic.
