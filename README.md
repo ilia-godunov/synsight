@@ -51,6 +51,10 @@ Privileged end-to-end tests need Linux capabilities on the built binaries:
 scripts/apply-caps.sh build
 ```
 
+Full instructions for a clean Ubuntu machine — toolchain packages, the two
+privilege tiers, the CLI commands, and the capability-gated suite — are in
+[`docs/building.md`](docs/building.md).
+
 ## Licence
 
 User-space code is Apache-2.0. BPF programs under `bpf/` are GPL-2.0-only, because
