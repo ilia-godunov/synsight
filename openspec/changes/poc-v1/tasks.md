@@ -282,22 +282,50 @@ document.
 
 ## 6. Tests
 
-- [ ] 6.1 Hermetic unit suite over the fake backend: the core invariants of
+- [x] 6.1 Hermetic unit suite over the fake backend: the core invariants of
   ADR-0006 (no unbounded RSS, loss counted exactly once, snapshot always
   terminates coherently, no duplicate/missed transition across sync) run with no
   privileges (SS-15, ADR-0007). Verify: `ctest --test-dir build` green without
-  capabilities.
-- [ ] 6.2 Capability-tagged e2e suite for the real backend, excluded from the
+  capabilities. — Evidence: `unit.test_nfr_invariants` green in `ctest
+  --test-dir build` (23/23 passed, no capabilities, `e2e.test_stream_e2e` and
+  `cli.privileged` Not Run): (a) no unbounded RSS — 4 × 40 000 TCP cycles
+  (480 000 records) through the real pipeline, `ru_maxrss` plateau within
+  8 MiB; (b) loss counted exactly once — capacity-64 queue, blocked
+  dispatcher, 300 emitted → 235 dropped + 65 delivered, monotonic, stop adds
+  nothing; (c) snapshot terminates coherently — 20 000 records with every
+  completeness mark, identical across 3 calls and during a session; (d) sync
+  — the SS-6 boundary script yields exactly 5 survivors in timestamp order
+  (no duplicate, no gap).
+- [x] 6.2 Capability-tagged e2e suite for the real backend, excluded from the
   default run (ADR-0005). Verify: `scripts/apply-caps.sh build` then the tagged
-  suite runs green.
+  suite runs green. — Evidence: `SYNSIGHT_PRIVILEGED_TESTS` (OFF, pinned by
+  verify.sh: the tagged tests are Disabled in the default run, so bare
+  `ctest` needs no privileges); `scripts/run-tagged-tests.sh build` configures
+  ON, builds, runs `scripts/apply-caps.sh build` (getcap shows the `=ep` set
+  on `synsight-cli`, `synsight-bench`, `test_stream_e2e`) and then
+  `ctest -L privileged`: `e2e.test_stream_e2e` + `cli.privileged` green 2/2.
 
 ## 7. Bench and NFR baseline
 
-- [ ] 7.1 Load generator with known synthetic outbound TCP/UDP counts, whose own
+- [x] 7.1 Load generator with known synthetic outbound TCP/UDP counts, whose own
   record count reconciles with delivered + dropped (ADR-0006). Verify: a generator
-  run reports the reconciliation and it balances.
-- [ ] 7.2 NFR measurement harness sampling the six metrics over defined windows,
+  run reports the reconciliation and it balances. — Evidence: `bench/
+  synsight_bench.cpp` `generate` mode; five runs of `synsight-bench generate
+  --tcp 300 --udp 300 --workers 4` (after `scripts/apply-caps.sh build`) all
+  print `generated records: 1200`, `delivered (own pid): 1200`, drops 0,
+  `balance: generated == delivered + dropped`, exit 0. Exact by construction:
+  bound distinct local ports (no flow-key reuse → no silent refresh), the
+  listener FIN-closes so a failed connect() never reached ESTABLISHED, and
+  the run stops before `udp_idle_timeout` so no expiry is generated in-window.
+- [x] 7.2 NFR measurement harness sampling the six metrics over defined windows,
   writing its protocol (start/stop instants, filters, generator, host state,
   sample size) into `docs/economics/` alongside the numbers (ADR-0006, SS-17).
   Verify: a run produces both the numbers and the protocol file; no target values
-  are asserted.
+  are asserted. — Evidence: `synsight-bench measure --out
+  docs/economics/2026-12-14-nfr-baseline` wrote
+  `2026-12-14-nfr-baseline.md` (the six numbers), `-protocol.json` (run
+  start/stop instants, host state incl. `hermes_processes`, generator,
+  filters, per-metric window instants and sample sizes — JSON validates) and
+  `-latency-samples.json` (raw samples, ADR-0006: artefacts committed); the
+  run-end reconciliation holds with the burst residual (3) recorded as the
+  kernel LOST-record boundary tail; no target values asserted (SS-17).

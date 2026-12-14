@@ -14,7 +14,11 @@ fail() {
 }
 
 printf '==> configure (%s)\n' "$BUILD_DIR"
-cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Debug || fail configure
+# Pin the capability-tagged suite OFF (task 6.2, ADR-0005): green is the
+# hermetic suite — `ctest` with no arguments runs only tests that need no
+# privileges, whatever state a tagged run left in the cache.
+cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DSYNSIGHT_PRIVILEGED_TESTS=OFF || fail configure
 
 printf '==> build\n'
 cmake --build "$BUILD_DIR" || fail build

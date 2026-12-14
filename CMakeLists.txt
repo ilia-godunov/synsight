@@ -152,6 +152,16 @@ target_compile_options(synsight-cli PRIVATE -Wall -Wextra -Wpedantic)
 # capabilities.
 enable_testing()
 
+# Capability-tagged suite gate (task 6.2, ADR-0005). OFF (the default, pinned
+# by scripts/verify.sh): the capability-gated e2e tests are registered but
+# DISABLED, so `ctest` with no arguments runs only the hermetic suite and
+# needs no privileges (ADR-0005, task 6.1). ON (set by
+# scripts/run-tagged-tests.sh): they are registered enabled with the
+# `privileged` label and run as the tagged suite via `ctest -L privileged`,
+# after scripts/apply-caps.sh grants the capability set.
+option(SYNSIGHT_PRIVILEGED_TESTS
+  "Register capability-gated e2e tests enabled, tagged `privileged`" OFF)
+
 # One executable per test file, registered as unit.<name>.
 function(synsight_add_unit_test name)
   add_executable(${name} tests/unit/${name}.cpp)
@@ -186,12 +196,17 @@ function(synsight_add_e2e_test name)
 endfunction()
 
 # Capability-gated e2e test (ADR-0005): the binary gets the capability set
-# from scripts/apply-caps.sh, and the test is registered but excluded from
-# the default run. Task 6.2 replaces this exclusion with the tagged-suite
-# mechanism; until then the binary is run explicitly.
+# from scripts/apply-caps.sh. Tagged `privileged` (task 6.2): disabled in the
+# default configuration, so `ctest` with no arguments runs only the hermetic
+# suite; enabled and selected by `ctest -L privileged` when
+# SYNSIGHT_PRIVILEGED_TESTS is ON (scripts/run-tagged-tests.sh).
 function(synsight_add_privileged_e2e_test name)
   synsight_add_e2e_test(${name})
-  set_tests_properties(e2e.${name} PROPERTIES DISABLED TRUE)
+  if(SYNSIGHT_PRIVILEGED_TESTS)
+    set_tests_properties(e2e.${name} PROPERTIES LABELS "e2e;privileged")
+  else()
+    set_tests_properties(e2e.${name} PROPERTIES DISABLED TRUE LABELS "e2e;privileged")
+  endif()
 endfunction()
 
 synsight_add_unit_test(placeholder_test)
@@ -214,17 +229,38 @@ synsight_add_unit_test(test_bpf_grade)
 synsight_add_unit_test(test_stream_attribution)
 synsight_add_unit_test(test_stream_event_decode)
 synsight_add_unit_test(test_partial_capability_session)
+synsight_add_unit_test(test_nfr_invariants)
 synsight_add_e2e_test(test_snapshot_e2e)
 synsight_add_privileged_e2e_test(test_stream_e2e)
 
 # CLI test scripts (poc-v1 slice 5). The hermetic one runs in the default
 # suite without capabilities; the privileged one needs the capability set
-# (ADR-0005) and is registered but excluded from the default run, like the
-# privileged e2e tests — the tagged-suite mechanism arrives with task 6.2.
+# (ADR-0005) and joins the capability-tagged suite (task 6.2): disabled in
+# the default configuration, enabled with the `privileged` label when
+# SYNSIGHT_PRIVILEGED_TESTS is ON.
 add_test(NAME cli.hermetic
   COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_cli.sh
           $<TARGET_FILE:synsight-cli>)
 add_test(NAME cli.privileged
   COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_cli_privileged.sh
           $<TARGET_FILE:synsight-cli>)
-set_tests_properties(cli.privileged PROPERTIES DISABLED TRUE LABELS e2e)
+if(SYNSIGHT_PRIVILEGED_TESTS)
+  set_tests_properties(cli.privileged PROPERTIES LABELS "e2e;privileged")
+else()
+  set_tests_properties(cli.privileged PROPERTIES DISABLED TRUE LABELS "e2e;privileged")
+endif()
+
+# Bench: the load generator and the NFR measurement harness (poc-v1 tasks
+# 7.1/7.2, design.md Decision 11, ADR-0006). One binary, two modes:
+#   synsight-bench generate  — synthetic outbound load, reconciled against
+#                              delivered + dropped (ADR-0006's invariant);
+#   synsight-bench measure   — the six NFR metrics over defined windows, with
+#                              the protocol written beside the numbers
+#                              (SS-17: no target values asserted).
+# The binary lives under <build>/bench/ so scripts/apply-caps.sh names it
+# (ADR-0005, task 1.3) — the stream needs the capability set.
+add_executable(synsight-bench bench/synsight_bench.cpp)
+target_link_libraries(synsight-bench PRIVATE synsight)
+target_compile_options(synsight-bench PRIVATE -Wall -Wextra -Wpedantic)
+set_target_properties(synsight-bench PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bench")
