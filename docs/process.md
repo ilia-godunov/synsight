@@ -91,7 +91,7 @@ privileged `docker`/`nsenter` helper. The full environment facts are in
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug   # configure
 cmake --build build                                     # build
 ctest --test-dir build --output-on-failure              # hermetic tests
-scripts/verify.sh                                       # build + tests + openspec validate
+scripts/verify.sh                                       # build + tests + openspec validate (when installed)
 scripts/apply-caps.sh build                             # capabilities for privileged binaries
 scripts/build-release.sh                                # Release build of lib + CLI
 ```

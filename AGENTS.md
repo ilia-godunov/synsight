@@ -8,7 +8,7 @@ Read this before touching anything. It is loaded into every agent session.
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug   # configure
 cmake --build build                                     # build
 ctest --test-dir build --output-on-failure              # tests (no privileges needed)
-scripts/verify.sh                                       # build + tests + openspec validate
+scripts/verify.sh                                       # build + tests + openspec validate (when installed)
 scripts/apply-caps.sh build                             # capabilities for privileged binaries
 ```
 

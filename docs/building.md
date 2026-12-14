@@ -43,9 +43,10 @@ The BPF programs need a kernel with **BTF** (`CONFIG_DEBUG_INFO_BTF=y`); every
 stock Ubuntu kernel ships it. `synsight-cli check` reports whether the host can
 support the stream.
 
-`openspec` is only needed for `scripts/verify.sh`'s final validation step and
-for the spec workflow — not for building or running tests. If you want the full
-"green" gate, install it too:
+`openspec` is **optional**: it is not needed to build, run tests, or run the
+CLI. `scripts/verify.sh` runs its spec-validation step only when `openspec` is
+installed, and skips it (with a notice) otherwise. Install it only if you want
+the spec-validation step and the spec workflow:
 
 ```sh
 npm install -g @fission-ai/openspec
@@ -72,8 +73,8 @@ The hermetic suite (fake platform backend, no privileges, no kernel):
 ctest --test-dir build --output-on-failure
 ```
 
-Or the repository's definition of "green" — build + BPF smoke compile + tests +
-spec validation:
+Or the repository's definition of "green" — build + BPF smoke compile + tests,
+plus spec validation when `openspec` is installed:
 
 ```sh
 scripts/verify.sh
