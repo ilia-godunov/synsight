@@ -25,3 +25,11 @@ carrying the connection identity and the owning process.
 #### Scenario: Only outbound connections observed
 - **WHEN** a connection is inbound rather than outbound
 - **THEN** it is outside the scope of this capability and is not reported as an outbound event
+
+#### Scenario: Repeated establishment is not re-reported
+- **WHEN** a connection that is already established is observed to establish again
+- **THEN** the monitor does not report a second establishment event for that connection
+
+#### Scenario: Close is always reported
+- **WHEN** a close transition is observed for a connection, even after a close for that connection was already reported
+- **THEN** the close is reported

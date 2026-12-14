@@ -7,6 +7,41 @@ mechanical edits to `implementer-lite`. A task that mixes lanes is split at the
 boundary, not handed whole to the higher lane. The `openspec` delta specs are the
 source of truth for behaviour; `design.md` for structure.
 
+## Execution order (slices)
+
+Implementation proceeds in six sequential slices, each run by Claude Code as a
+scoped `claude -p` session and finished with a checkpoint commit (evidence in the
+message). The orchestrator verifies the diff and re-runs the load-bearing checks
+before pushing. Role gates are run at their listed slice, not ad hoc — every role
+in `AGENTS.md` fires at least once.
+
+| Slice | Tasks | Lane | Gate after |
+| --- | --- | --- | --- |
+| 1 — build + API | 1.1–1.3, 2.1 | implementer | — |
+| 2 — core engine | 2.2–2.8 | implementer | `qa` (mapping) |
+| 3 — snapshot backend | 3.1–3.4 | implementer | — |
+| 4 — stream + BPF | 4.1–4.4 | implementer | — |
+| 5 — CLI | 5.1–5.5 | implementer-lite | — |
+| 6 — tests + bench | 6.1–6.2, 7.1–7.2 | implementer-lite | `release` (packaging) |
+
+`architect` owns `design.md` corrections and any ADR this change provokes
+(`docs/adr/`); `reviewer` runs one read-only pass over the diff against the specs
+before the change is archived. Task 1.4 (`SYNSIGHT_FUZZ`) is deliberately
+deferred and stays unticked.
+
+### Keeping this plan accurate
+
+This table is a snapshot of the change's scope and is maintained only while the
+change is active, by one rule: **a change to a task, lane or gate lands in the
+same commit that changes it — never as a separate "plan update".** The slice
+order and task numbering are fixed by dependencies, not preference, so they do
+not drift; only the lane of a slice, a role gate, or a newly added task can move
+the table, and each does so atomically with its task. When the change is
+archived, the table is no longer authoritative: the specs live on in
+`openspec/specs/`, the tasks in the archive, and how the work was orchestrated
+in the commit history — nothing here is carried forward as a second live
+document.
+
 ## 1. Build system and toolchain
 
 - [x] 1.1 Add the BPF object pipeline to CMake: compile `bpf/*.c` with

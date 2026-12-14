@@ -31,3 +31,7 @@ default.
 #### Scenario: Classification applies to both IPv4 and IPv6
 - **WHEN** a destination is IPv6 (including an IPv4-mapped address)
 - **THEN** the classification rules apply consistently with the IPv4 equivalents of the reserved ranges
+
+#### Scenario: First matching rule wins
+- **WHEN** two caller rules cover the same destination with conflicting force directions
+- **THEN** the rule that appears first in the caller's rule order decides the classification

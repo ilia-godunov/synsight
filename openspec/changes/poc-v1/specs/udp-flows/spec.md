@@ -30,3 +30,7 @@ the caller.
 #### Scenario: Distinct flows stay distinct
 - **WHEN** two processes, or the same process to two different remote endpoints, send datagrams
 - **THEN** each is tracked as a separate flow and announced independently
+
+#### Scenario: A refreshed flow is not expired by a stale deadline
+- **WHEN** a flow is refreshed by activity after its original deadline was computed
+- **THEN** the flow is not reported expired at that original deadline
