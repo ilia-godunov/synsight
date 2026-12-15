@@ -235,3 +235,45 @@ now.
    The split is: `@architect` as a subagent inside a slice → the run lead
    commits; `@architect` launched top-level → the orchestrator commits. Status:
    recorded, not yet written into the contract.
+
+### 2026-12-15 — Delegation skill pruned mid-session and not reloaded: three lane errors in one session
+
+The `claude-code-delegation` skill is the authority for the role/lane/commit
+split. Mid-session it was pruned out of context and the orchestrator did not
+reload it, then re-derived the governance from memory and violated it three
+times in one session: (1) root-caused the CI smoke bug itself instead of
+delegating the diagnosis to a run; (2) quoted a non-existent `design.md`
+"SeDebugPrivilege" claim into a brief (memory, not the artifact — the claim
+is not in `design.md`); (3) proposed to hand-edit an ADR, which `AGENTS.md`
+prohibits (only the status line is editable, and only by the architect role).
+The rules were never missing — they are in `AGENTS.md` + the skill — the
+failure was acting on a degraded memory of them after the skill was pruned.
+Status: **resolved** — the `2026-12-16-session-handoff.md` makes loading the
+skill the first instruction of the new session, and it was loaded before any
+launch. Lesson: the delegation governance lives in the skill, not in the
+orchestrator's memory; when the skill is pruned, the only correct move is to
+reload it before any run, not to reconstruct it.
+
+### 2026-12-15 — Live evidence falsified the "own-process subset" prediction (live-vs-doc drift)
+
+ADR-0018, the snapshot delta spec and `proposal.md` all stated that an
+unelevated Windows snapshot sees "the own-process subset" of the connection
+table. Task 4.3 (live verification on the owner's Windows machines)
+falsified this: the OWNER_PID table classes return the FULL table at both
+elevation levels, and the unelevated-vs-elevated difference is attribution
+only. The code was already correct (one unconditional table-class constant);
+only the documents were wrong. Resolved in ADR-0020 (successor to ADR-0018's
+privilege-model wording), the corrected delta spec + `proposal.md`, and the
+aligned `docs/building.md` §7 and `src/windows10/` comments. Lesson: a
+documented behaviour prediction that no live run has exercised is a
+hypothesis, not a fact; the first live check settles it, and the correction
+must reach every document that quoted the prediction (ADR, delta spec,
+proposal, build docs, code comments), not just the ADR.
+
+### 2026-12-15 — Dual-stack dedup still open
+
+Whether a dual-stack socket appears in both the IPv4 and IPv6 OWNER_PID
+tables (double-reporting a connection) remains unsettled: the task-4.3 live
+output had no dedicated dual-stack observation. Status: open — needs a
+targeted live check (dual listener on `::` + snapshot) if the owner wants it
+closed before the v0.2.0 release.
