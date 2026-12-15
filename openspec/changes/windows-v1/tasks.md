@@ -68,7 +68,7 @@ changes it. The table dies with the archive.
 
 ## 2. Windows backend (`src/windows10/`)
 
-- [ ] 2.1 `Windows10Backend : PlatformBackend` — `take_snapshot()` calls
+- [x] 2.1 `Windows10Backend : PlatformBackend` — `take_snapshot()` calls
   `GetExtendedTcpTable` / `GetExtendedUdpTable` (live-verified in task 4.3:
   `TCP_TABLE_OWNER_PID_ALL` / `UDP_TABLE_OWNER_PID` return the full table at
   both elevation levels — the single unconditional constant at
@@ -79,11 +79,26 @@ changes it. The table dies with the archive.
   and fills netns zeros (ADR-0009). `start_stream()`/`stop_stream()` report the
   agreed stream-absence result (proposal Open Questions). Verify: compiles under
   MSVC (slice 3); live behaviour (slice 4).
-- [ ] 2.2 `check` probe — elevation level (`TokenElevation`), IP Helper
+  — Evidence: compiles under MSVC — Windows CI run 49584468594 green, 52/52
+  objects (recorded in task 3.1); live behaviour verified in task 4.3 (see its
+  evidence block below): the single unconditional constant at
+  `src/windows10/iphlp_transport.cpp:26-27` returns the FULL table at both
+  elevation levels (unelevated: System pid 4 and foreign PIDs present), the
+  unelevated-vs-elevated difference attribution only.
+- [x] 2.2 `check` probe — elevation level (`TokenElevation`), IP Helper
   availability, and the truth for `snapshot`/`stream` support. Verify: compiles
   under MSVC; live (slice 4).
-- [ ] 2.3 `make_backend()` dispatch under `_WIN32`. Verify: compiles under MSVC;
+  — Evidence: compiles under MSVC — Windows CI run 49584468594 green, 52/52
+  objects (recorded in task 3.1); live verified in task 4.3 (see its evidence
+  block below): `check` at both elevation levels reports `elevated: no`/`yes`,
+  `iphlp: available`, `snapshot: supported`, `stream: unavailable
+  (InsufficientPrivileges)` — matches design Decision 6.
+- [x] 2.3 `make_backend()` dispatch under `_WIN32`. Verify: compiles under MSVC;
   the Linux build is unchanged (Linux CI stays green).
+  — Evidence: compiles under MSVC — Windows CI run 49584468594 green, 52/52
+  objects (recorded in task 3.1), the `_WIN32` dispatch included; the Linux
+  build is unchanged — Linux CI green in run 49596235009 (recorded in task 4.1)
+  and `scripts/verify.sh` exit 0 this run.
 - [x] 2.4 Clock platform split (design.md Decision 5, ADR-0019):
   `src/core/clock.hpp` declares `boottime_now_ns`, `realtime_now_ns`,
   `current_pid`, `current_tid`; `src/core/clock.cpp` keeps the Linux

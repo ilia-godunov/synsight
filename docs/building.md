@@ -212,12 +212,15 @@ machines in task 4.3 of `windows-v1`.
   Decision 6). The human output also reports the measured elevation and
   IP Helper availability. Exit code 0; stderr stays empty.
 - `snapshot` emits the current connection set in the same human and JSONL
-  shapes as Linux. Without elevation it returns the own-process subset; with
-  elevation the full set the caller is permitted to query. Process-path
-  enrichment failures mark the record incomplete (`completeness`) instead of
-  dropping it (ADR-0018). UDP rows are bound endpoints with a zero remote
-  endpoint, because the IP Helper OWNER_PID UDP tables carry no remote
-  address.
+  shapes as Linux. The OWNER_PID table classes return the full connection
+  table at both elevation levels (ADR-0020); the unelevated-vs-elevated
+  difference is attribution only — unelevated foreign-process rows carry
+  `completeness:1` (`AccessDenied`) with an empty path, and TIME_WAIT rows
+  carry pid 0 with `completeness:2` (`ProcessExited`). Enrichment failures
+  mark the record incomplete (`completeness`) instead of dropping it (SS-2;
+  ADR-0020 keeps this unchanged from ADR-0018). UDP rows are bound endpoints
+  with a zero remote endpoint, because the IP Helper OWNER_PID UDP tables
+  carry no remote address.
 - `monitor` and `sync` are refused: they exit 3 with a stderr diagnostic
   naming the stream absence, before starting a session or touching a trace
   file. The event stream is `windows-v2`.

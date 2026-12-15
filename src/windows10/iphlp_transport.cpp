@@ -18,11 +18,11 @@ namespace synsight::windows10 {
 
 namespace {
 
-// Table-class selection (design.md Decision 1, Risks): the elevated OWNER_PID
-// classes are the documented full-table classes. The exact unelevated
-// own-process subset is provisional until the task-4.3 live evidence on the
-// owner's machines — the confirmation is a one-line change here, not a
-// parser, backend or test change.
+// Table-class selection (design.md Decision 1, Risks): one unconditional
+// constant per table — TCP_TABLE_OWNER_PID_ALL and UDP_TABLE_OWNER_PID —
+// returns the FULL connection set at both elevation levels (ADR-0020;
+// live-verified in task 4.3 on the owner's machines); the unelevated-vs-
+// elevated difference is attribution only. No elevation-dependent selection.
 constexpr TCP_TABLE_CLASS tcp_table_class = TCP_TABLE_OWNER_PID_ALL;
 constexpr UDP_TABLE_CLASS udp_table_class = UDP_TABLE_OWNER_PID;
 

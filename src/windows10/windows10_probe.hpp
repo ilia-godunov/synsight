@@ -30,9 +30,9 @@ struct Windows10Probe {
   // "API exists" with "caller may enumerate" (ERROR_ACCESS_DENIED is also a
   // well-formed answer); the live truth is task 4.3.
   bool iphlp_available{false};
-  // Snapshot: supported (the backend enumerates what the ambient token
-  // permits — the own-process subset unelevated, the full set elevated;
-  // ADR-0018, SPEC §6.2).
+  // Snapshot: supported (the backend enumerates the full connection set at
+  // both elevation levels — the unelevated-vs-elevated difference is
+  // attribution only; ADR-0020, SPEC §6.2).
   bool snapshot_supported{true};
   // Stream: unsupported — the agreed stream-absence convention, the same
   // InsufficientPrivileges start_stream() reports (Decision 6).
