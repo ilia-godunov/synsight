@@ -270,10 +270,19 @@ hypothesis, not a fact; the first live check settles it, and the correction
 must reach every document that quoted the prediction (ADR, delta spec,
 proposal, build docs, code comments), not just the ADR.
 
-### 2026-12-15 — Dual-stack dedup still open
+### 2026-12-15 — Dual-stack dedup open question (settled 2026-12-16)
 
 Whether a dual-stack socket appears in both the IPv4 and IPv6 OWNER_PID
-tables (double-reporting a connection) remains unsettled: the task-4.3 live
-output had no dedicated dual-stack observation. Status: open — needs a
-targeted live check (dual listener on `::` + snapshot) if the owner wants it
-closed before the v0.2.0 release.
+tables (double-reporting a connection) was left open after task 4.3, which
+had no dedicated dual-stack observation. Settled 2026-12-16 by a dedicated
+live test on the owner's Windows machine (dual-mode `TcpListener` on
+`[::]:45678` + IPv4 client to `127.0.0.1:45678`): the established connection
+appeared in its native IPv4 family only — no IPv4-mapped `::ffff:127.0.0.1`
+duplicate in the IPv6 table — and the `0.0.0.0:45678` / `:::45678` Listen
+pair is legitimate (the API cannot distinguish one dual-stack socket from two
+separate binds), so a dedup rule would collapse a real two-socket bind into
+one. Status: **resolved — no dedup rule needed**; recorded in `design.md`
+(Risks + Open Questions). Lesson: an open question that a live check can
+settle cheaply is worth settling before release, rather than carrying the
+"known limitation" into the release notes — the one command here answered it
+in the favourable direction and left the code untouched.
