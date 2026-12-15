@@ -9,13 +9,13 @@ privileges.
 ### Requirement: Windows snapshot privilege model
 On Windows, the snapshot SHALL preserve the graceful-degradation promise of
 §6.2: `take_snapshot()` works without elevation, and an enrichment failure
-marks a record incomplete rather than dropping it. Without elevation the
-enumerated set is the caller's own-process connections; with elevation it is
-the full connection set.
+marks a record incomplete rather than dropping it. The enumerated set is the
+full connection table at both elevation levels (ADR-0020); the
+unelevated-vs-elevated difference is attribution only.
 
 #### Scenario: Unprivileged Windows snapshot
 - **WHEN** an unelevated process on Windows calls `take_snapshot()`
-- **THEN** it returns the caller's own TCP connections and bound UDP endpoints, each with process ownership resolved
+- **THEN** it returns the full connection set — System and foreign PIDs included — with process ownership resolved for the caller's own processes, and each foreign or unopenable row marked incomplete (`AccessDenied`, empty path)
 
 #### Scenario: Elevated Windows snapshot
 - **WHEN** an elevated process on Windows calls `take_snapshot()`

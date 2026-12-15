@@ -61,16 +61,17 @@ The scope, as a list of decisions for the owner to confirm.
 10. **Live/privileged** — on the owner's Windows machines behind NAT, via the
     human bridge (agent gives commands, owner pastes output).
 11. **Privilege model** — the Windows snapshot mirrors the §6.2 graceful-
-    degradation promise: no elevation → the own-process table works (PID
-    resolved), and any unresolvable path is marked incomplete, never a hard
-    failure. The full table (`OWNER_PID_ALL`) and other-process paths require
-    elevation. **The unprivileged view is therefore the own-process subset** —
-    a real difference from Linux, where the unprivileged snapshot lists all
-    sockets and marks the others `AccessDenied`. **The library never
-    self-elevates**: it operates under whatever token the integrating process
-    already holds, and the integrating application requests elevation — the
-    library is a passive consumer of the ambient privilege level (owner,
-    2026-12-15).
+    degradation promise: `take_snapshot()` works without elevation, and any
+    unresolvable path is marked incomplete, never a hard failure. **The
+    library never self-elevates**: it operates under whatever token the
+    integrating process already holds, and the integrating application
+    requests elevation — the library is a passive consumer of the ambient
+    privilege level (owner, 2026-12-15).
+    **Correction (ADR-0020):** the OWNER_PID table classes return the full
+    connection set at both elevation levels, so the unelevated-vs-elevated
+    difference is attribution only, not enumeration breadth. The "own-process
+    subset" wording this decision originally carried was falsified by the
+    task-4.3 live evidence (2026-12-15).
 12. **Out of scope** — no ETW code, no kernel driver / `.sys`, no mingw
     cross-compile (ADR-0012 already rejected compile-only stubs).
 
@@ -84,8 +85,9 @@ None — the Windows backend implements the existing `snapshot` and
 ### Modified Capabilities
 
 - `snapshot` — gains a Windows privilege-model requirement: the enumerated set
-  is the caller's own-process connections without elevation, the full set with
-  elevation; enrichment failure marks a record, never drops it.
+  is the full connection table at both elevation levels, the unelevated-vs-
+  elevated difference being attribution only (ADR-0020); enrichment failure
+  marks a record, never drops it.
 - `cli` — gains a Windows command-surface requirement: `check` and `snapshot`
   are exposed; `monitor` and `sync` are refused (exit 3, stream unsupported)
   because the event stream does not exist on Windows (windows-v2).
@@ -114,10 +116,12 @@ Unchanged, recorded for an explicit capability map:
 
 ## Open Questions
 
-- **Decision 11 (privilege model)** — **confirmed** (owner, 2026-12-15): the
-  Windows unprivileged snapshot is the own-process subset; elevation gives the
-  full set; the library never self-elevates (the integrating application
-  requests elevation). The delta-spec wording above captures it.
+- **Decision 11 (privilege model)** — **corrected** (ADR-0020): the Windows
+  snapshot returns the full connection set at both elevation levels, the
+  unelevated-vs-elevated difference being attribution only; the library never
+  self-elevates (the integrating application requests elevation). The original
+  "own-process subset" wording was falsified by task-4.3 live evidence
+  (2026-12-15); the delta-spec wording above reflects the correction.
 - **`start_stream` error on Windows** — **decided** (owner, 2026-12-15):
   `InsufficientPrivileges`, the existing convention for "no stream path on this
   host". The public API stays untouched; `windows-v2` replaces the stub with the
