@@ -286,3 +286,36 @@ one. Status: **resolved — no dedup rule needed**; recorded in `design.md`
 settle cheaply is worth settling before release, rather than carrying the
 "known limitation" into the release notes — the one command here answered it
 in the favourable direction and left the code untouched.
+
+### 2026-12-16 — windows-v1 archive gate: four doc findings, none blocking
+
+The slice-4 reviewer gate (read-only, before archive) found no red test and
+no spec-implementation mismatch — gate pass. Four documentation-level
+findings, dispositioned:
+
+1. **ADR-0020 still listed dual-stack dedup as "open"** after the change
+   settled it (no rule needed). Disposition: **accepted as history** — an
+   ADR's "Open:" flag is a point-in-time record; the settlement lives in
+   `design.md` and the dual-stack lesson above. An ADR is never rewritten to
+   a new meaning (AGENTS.md), so no edit.
+2. **`superseded by NNNN` overstates partial supersession** (ADR-0018 is
+   superseded only for its privilege-model wording; the rest stands, and
+   `design.md` still relies on its toolchain/naming/min-version). Disposition:
+   **accepted** — inherent to the mandated status-line format; the nuance is
+   recorded in ADR-0020's Consequences ("superseded only for this
+   privilege-model wording"), the only place AGENTS.md permits it.
+3. **`§6.2` cross-references** in the delta snapshot spec, `proposal.md` and
+   `design.md` point at a SPEC.md section that no longer exists (the
+   graceful-degradation promise now lives in SPEC.md §7 "Privilege model").
+   Disposition: **fixed in the delta spec + proposal** (orchestrator
+   artifacts, before archive — they are promoted into the live spec);
+   `design.md:41` and ADR-0010's `§6.2` left as historical (frozen/archived
+   records, never rewritten).
+4. **Stale decision-number comments** — `src/windows10/windows10_backend.hpp:44`
+   cites "design.md Decision 12" and `windows10_backend.cpp:97` cites
+   "Decision 9"; design.md has Decisions 1–7 only. The observability wiring is
+   actually ADR-0015; the "core classifies" note needs no decision number.
+   Disposition: **deferred** — two cosmetic comment strings in role-owned
+   files being frozen into the archive; a fix run for two cross-reference
+   typos is disproportionate at archive time, and the correct references are
+   recorded here so a future touch-up can apply them.
