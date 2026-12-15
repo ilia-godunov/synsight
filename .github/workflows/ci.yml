@@ -21,6 +21,12 @@
 # (readability-identifier-naming, ADR-0014/0017) only when clang-tidy is
 # installed, so the workflow installs clang-tidy-18 and the naming gate runs
 # on CI — it is NOT skipped there. CI green matches local green.
+#
+# Secret scan runs before the build: an independent server-side line of
+# defence against a secret reaching main through a path that bypassed the
+# local pre-push hook (merge in the web UI, a client without the hook,
+# --no-verify). The pre-push hook and this step cover different stages —
+# pre-push blocks the push, CI detects a secret that already landed.
 
 name: CI
 
@@ -40,6 +46,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Scan for secrets
+        run: scripts/check-secrets.sh
 
       - name: Install toolchain (docs/building.md §1)
         run: |
