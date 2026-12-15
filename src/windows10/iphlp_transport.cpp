@@ -107,19 +107,24 @@ IphlpProcess::~IphlpProcess() {
 }
 
 std::wstring IphlpProcess::image_path() const {
-  // The documented two-call pattern for QueryFullProcessImageNameW: a zero
-  // size learns the required size, the second call fills it.
-  DWORD size = 0;
-  QueryFullProcessImageNameW(static_cast<HANDLE>(handle_), 0, nullptr, &size);
-  if (size == 0) {
-    return {};
-  }
-  std::wstring path(size, L'\0');
+  // QueryFullProcessImageNameW has no documented "call with a NULL buffer to
+  // learn the required size" contract (unlike GetModuleFileNameEx /
+  // GetFinalPathNameByHandle): lpdwSize is the buffer size in characters on
+  // input, and on success it receives the characters written, excluding the
+  // terminating null. MSDN documents no insufficient-buffer error, so an
+  // undersized buffer truncates rather than retrying — the buffer must be
+  // sized right on the single call. It is sized once at the documented
+  // long-path ceiling (32,767 UTF-16 units plus the terminating null, MSDN
+  // "Maximum Path Length Limitation"), which no path the system can hold
+  // exceeds, so a valid path can never truncate or silently fail here.
+  constexpr DWORD max_path_units = 32768;  // 32,767 max path + terminating NUL
+  std::wstring path(max_path_units, L'\0');
+  DWORD size = max_path_units;
   if (QueryFullProcessImageNameW(static_cast<HANDLE>(handle_), 0, path.data(),
                                  &size) == 0) {
     return {};
   }
-  path.resize(size);
+  path.resize(size);  // chars written, excluding the terminating null
   return path;
 }
 
