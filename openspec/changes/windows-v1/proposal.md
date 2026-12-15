@@ -60,7 +60,7 @@ The scope, as a list of decisions for the owner to confirm.
    access needed.
 10. **Live/privileged** — on the owner's Windows machines behind NAT, via the
     human bridge (agent gives commands, owner pastes output).
-11. **Privilege model** — the Windows snapshot mirrors the §6.2 graceful-
+11. **Privilege model** — the Windows snapshot mirrors the §7 (Privilege model) graceful-
     degradation promise: `take_snapshot()` works without elevation, and any
     unresolvable path is marked incomplete, never a hard failure. **The
     library never self-elevates**: it operates under whatever token the

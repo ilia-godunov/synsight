@@ -8,7 +8,7 @@ privileges.
 
 ### Requirement: Windows snapshot privilege model
 On Windows, the snapshot SHALL preserve the graceful-degradation promise of
-§6.2: `take_snapshot()` works without elevation, and an enrichment failure
+§7 (Privilege model): `take_snapshot()` works without elevation, and an enrichment failure
 marks a record incomplete rather than dropping it. The enumerated set is the
 full connection table at both elevation levels (ADR-0020); the
 unelevated-vs-elevated difference is attribution only.
