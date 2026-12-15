@@ -1,6 +1,6 @@
 # SynSight
 
-![status: non-functional](https://img.shields.io/badge/status-non--functional-red)
+![status: initial testing passed](https://img.shields.io/badge/status-initial%20testing%20passed-brightgreen)
 
 `libsynsight` is a C++20 static library that reports the network connections and
 flows owned by processes, as a point-in-time snapshot and as a live event stream.
