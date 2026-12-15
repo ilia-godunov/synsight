@@ -23,8 +23,9 @@ successor, and its status says so.
 | [0015](0015-observability.md) | Observability: injected diagnostics sink, structured records, bounded tail | accepted |
 | [0016](0016-kernel-boundary-loss-tail.md) | Kernel-boundary loss: counted when reported, reconciled when not | accepted |
 | [0017](0017-cpp-style-skill-removed.md) | C++ style: vendored skill removed; AGENTS.md and .clang-tidy carry the standard | accepted |
-| [0018](0018-windows10-backend.md) | Windows support reopened: the Windows 10 snapshot backend via IP Helper | accepted |
+| [0018](0018-windows10-backend.md) | Windows support reopened: the Windows 10 snapshot backend via IP Helper | superseded by 0020 |
 | [0019](0019-windows-clock-source.md) | Windows clock source: `QueryInterruptTime` as the monotonic base, not QPC | accepted |
+| [0020](0020-windows10-snapshot-privilege-model.md) | Windows snapshot privilege model: the OWNER_PID tables return the full connection set at both elevation levels | accepted |
 
 ## Corrections to the source documents
 

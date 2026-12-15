@@ -1,6 +1,6 @@
 # ADR-0018 — Windows support reopened: the Windows 10 snapshot backend via IP Helper
 
-- **Status:** accepted
+- **Status:** superseded by 0020
 - **Date:** 2026-12-15
 - **Deciders:** Ilia Godunov (owner), Hermes (orchestrator)
 - **Related:** ADR-0012 (predecessor), ADR-0007 (the seam), ADR-0009 (netns identity), ADR-0003 (clock model)
