@@ -147,3 +147,34 @@ Lesson: the skill and `.clang-tidy` are two instances of one class — a standar
 that lives as a file but is not part of the definition of green. When a
 convention "is enforced mechanically", the mechanism must be in the gate, not in
 the prose.
+
+### 2026-12-15 — The owner keeps catching the orchestrator on role boundaries
+
+Three times in one session the owner caught the orchestrator doing the wrong
+thing against the role contract, each of which the contract already prohibited:
+(1) it proposed writing the CI workflow itself before the owner reminded it
+that the run lead decides how work is delegated — the orchestrator must not
+assign a role directly; (2) it misstated a release figure; (3) it kept
+re-checking state the owner had already corrected. The owner asked "how do I
+stop having to catch you — can we install hooks or guardrails?" and then chose
+to record it here instead of deciding a mechanism now.
+
+The underlying problem is not that the rules are missing — they are in
+`AGENTS.md` and the delegation skill — but that the orchestrator does not
+consistently apply them in the moment, and nothing structural *forces* it to.
+Candidates for a future mechanism, left undecided at the owner's direction:
+- a pre-launch checklist the orchestrator must state before every run (roles,
+  lane, who commits, who pushes), so a mis-assignment is visible before tokens
+  are spent;
+- a git hook or `scripts/` guard that refuses a commit when the orchestrator's
+  own artifacts (SPEC.md, docs/history/, tasks.md) are staged together with
+  role-owned files in the same commit — mechanically separating the two hands;
+- a per-run "state the split" line the orchestrator posts before launching
+  (run lead / @qa / orchestrator), so the owner can correct it cheaply.
+
+Status: **open — no mechanism decided; recorded for retro.** The recurring cost
+is the owner's attention: the same correction, re-derived in conversation,
+instead of caught by a standing rule. Lesson: a rule that exists only in prose
+and is applied only "when remembered" is the same documentation-theatre defect
+as the skill and clang-tidy — it needs a mechanism that fires before the
+mistake, not after.
