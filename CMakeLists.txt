@@ -286,7 +286,7 @@ set_target_properties(synsight-bench PROPERTIES
 #     platform headers, no generated BPF skeleton headers),
 #   * libsynsight.a (the static library with the embedded BPF objects),
 #   * synsight-cli,
-#   * LICENSE and NOTICE in the doc dir (NOTICE explains the two-licence split,
+#   * LICENSE and NOTICE in the doc dir (NOTICE explains the two-license split,
 #     ADR-0002 Consequences).
 # Never installed: tests, benchmarks, bpf/ sources or generated bpf/*.skel.h
 # headers. No install rule grants capabilities or setuid bits: capabilities

@@ -78,7 +78,7 @@ Full instructions for a clean Ubuntu machine — toolchain packages, the two
 privilege tiers, the CLI commands, and the capability-gated suite — are in
 [`docs/building.md`](docs/building.md).
 
-## Licence
+## License
 
 User-space code is Apache-2.0. BPF programs under `bpf/` are GPL-2.0-only, because
 they use GPL-only kernel helpers. See `NOTICE` and

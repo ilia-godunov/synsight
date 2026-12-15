@@ -12,11 +12,11 @@ Licensing of this repository is split by artifact:
     into user-space code. The GPL-2.0-only choice is required because the
     programs use GPL-only kernel helpers (for example
     bpf_get_current_task_btf, needed for an exact process start time). The
-    full licence text is in COPYING.GPL-2.0.
+    full license text is in COPYING.GPL-2.0.
 
 Third-party components, all dynamically linked or header-only:
 
   * libbpf — dual licensed LGPL-2.1 OR BSD-2-Clause; used under BSD-2-Clause.
   * libelf (elfutils) — LGPL-3.0; kept as a dynamic system dependency.
-  * zlib — zlib licence; dynamic system dependency.
+  * zlib — zlib license; dynamic system dependency.
   * CLI11 — BSD-3-Clause (header-only, if used by the CLI).
