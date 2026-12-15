@@ -11,13 +11,13 @@ needs `libbpf1` at runtime:
 
 ```sh
 sudo apt install libbpf1
-curl -sL -o synsight-cli https://github.com/ilia-godunov/synsight/releases/download/v0.1.1/synsight-cli
+curl -sL -o synsight-cli https://github.com/ilia-godunov/synsight/releases/download/v0.1.2/synsight-cli
 chmod +x synsight-cli
 ./synsight-cli --version
 ```
 
 (The release is a pre-release, so the `releases/latest/download/…` shortcut
-does not resolve; pin the exact tag as above. Bump the `v0.1.1` when a newer
+does not resolve; pin the exact tag as above. Bump the `v0.1.2` when a newer
 release exists.)
 
 **Build from source** — see [`docs/building.md`](docs/building.md) for the toolchain and build steps.
