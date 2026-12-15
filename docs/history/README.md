@@ -13,6 +13,7 @@ authoritative documents are `SPEC.md`, the openspec specs, and the ADRs.
 | [`2026-12-14-zero-iteration-notes.md`](2026-12-14-zero-iteration-notes.md) | The zero-iteration scaffold: locked decisions, the ADR list, what was left uncommitted at the pause. |
 | [`2026-12-14-session-handoff.md`](2026-12-14-session-handoff.md) | First handoff (model switch), with the task list and environment facts. |
 | [`2026-12-14-session-handoff-2.md`](2026-12-14-session-handoff-2.md) | Second handoff (poc-v1 state at close: slices 1–4 done, 5 next). |
+| [`2026-12-15-session-handoff.md`](2026-12-15-session-handoff.md) | Third handoff (poc-v1 done end-to-end; Windows backend planning). |
 | [`lessons-learned.md`](lessons-learned.md) | Process problems observed during the build, each with what it cost and where it stands. |
 
 ## The timeline
