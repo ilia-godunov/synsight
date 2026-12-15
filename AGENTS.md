@@ -73,8 +73,9 @@ designs and writes the change cannot be the one that reviews it.
 
 - The OpenSpec change's `tasks.md` is the work queue. Tick an item only with
   evidence: a green test, a measurement, a validator run. Never "discussed".
-- Leave the working tree dirty and list every file you touched. Do not commit unless
-  the task file says the run lead owns the commit.
+- The run lead makes the checkpoint commit (evidence in the message) and never
+  pushes; the orchestrator verifies the tree and pushes. The orchestrator commits
+  only when a run dies before its checkpoint commit.
 - If a finding contradicts this brief or an ADR, say so with the evidence. Do not
   quietly drop it.
 - Do not edit `SPEC.md`, `openspec/specs/`, `docs/adr/` or `docs/history/` — those
