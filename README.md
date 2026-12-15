@@ -27,13 +27,14 @@ produced it (the specs, ADRs, task files and run history) are equally part of
 the deliverable, so a reader can reconstruct not just what was built but how a
 sequence of scoped agent runs built it.
 
-- `SPEC.md` — the product agreement with the project owner.
-- `openspec/` — capability specs, changes and task files.
-- `docs/adr/` — decisions that outlive a single change.
+- [`SPEC.md`](SPEC.md) — the product agreement with the project owner.
+- [`openspec/specs/`](openspec/specs/) — capability specs (the behavioural source of truth).
+- [`openspec/changes/`](openspec/changes/) — change proposals and their task files.
+- [`docs/adr/`](docs/adr/README.md) — decisions that outlive a single change.
 - [`docs/economics/`](docs/economics/2026-12-14-forecast.md) — the token and time forecast, and its corrections.
 - [`docs/history/`](docs/history/README.md) — how the project was set up, the timeline, and the process lessons.
 - [`docs/process.md`](docs/process.md) — how Hermes and Claude Code split the work.
-- `AGENTS.md` — the contract every agent session reads first.
+- [`AGENTS.md`](AGENTS.md) — the contract every agent session reads first.
 
 Discovery and notification have different privilege models by design: the snapshot
 works without elevated rights, the event stream needs kernel capabilities. Neither
