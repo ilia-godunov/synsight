@@ -106,6 +106,19 @@ if sh "$SCANNER" --staged; then
     fail "--staged did not detect a staged password= assignment (expected exit 1)"
 fi
 
+# unstage the supers3cretvalue file first: it is still staged and would
+# mask the exit-0 expectation below
+git reset -q
+# the C++ null-pointer initialisation must not trip the assignment rule:
+# windows10_probe.cpp:19 (`HANDLE token = nullptr;`) is the line that
+# blocked the windows-v1 push, and the trailing semicolon is part of the
+# extracted value — `nullptr;?` covers both forms
+printf 'HANDLE token = nullptr;\npassword = nullptr;\n' > nullinit.txt
+git add nullinit.txt
+if ! sh "$SCANNER" --staged; then
+    fail "--staged flagged a nullptr assignment (expected exit 0)"
+fi
+
 # usage errors must exit 2
 if sh "$SCANNER" --bogus >/dev/null 2>&1; then rc=0; else rc=$?; fi
 [ "$rc" -eq 2 ] || fail "unknown option: expected exit 2, got $rc"

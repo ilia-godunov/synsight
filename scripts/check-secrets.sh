@@ -222,7 +222,7 @@ function entropy(s,    i, L, c, k, H, p) {
             # skip: hex literals, code-ish values (quotes, parens,
             # brackets, member access), and placeholder values
             if (val !~ /^0x[0-9A-Fa-f]+$/ && val !~ /["'()\[\].]/ &&
-                val !~ /^(|\.\.\.|<[^>]*>|\*+|x+|your.*here|your[-_ ].*|example.*|change[-_ ]?me|placeholder|dummy|test|todo|fixme|redacted|null|none|undefined|false|true|0|\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]+\}|%[sd])$/) {
+                val !~ /^(|\.\.\.|<[^>]*>|\*+|x+|your.*here|your[-_ ].*|example.*|change[-_ ]?me|placeholder|dummy|test|todo|fixme|redacted|null|nullptr;?|none|undefined|false|true|0|\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]+\}|%[sd])$/) {
                 report("assignment", line); next
             }
         }
