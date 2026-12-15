@@ -1,8 +1,8 @@
 ## Purpose
 
-Point-in-time discovery of TCP connections and connected UDP sockets with their
-owning process, available without a running monitoring session and without
-elevated privileges.
+Point-in-time discovery of TCP connections and UDP endpoints with their owning
+process, available without a running monitoring session and without elevated
+privileges.
 
 ## ADDED Requirements
 
@@ -15,7 +15,7 @@ the full connection set.
 
 #### Scenario: Unprivileged Windows snapshot
 - **WHEN** an unelevated process on Windows calls `take_snapshot()`
-- **THEN** it returns the caller's own TCP connections and connected UDP sockets, each with process ownership resolved
+- **THEN** it returns the caller's own TCP connections and bound UDP endpoints, each with process ownership resolved
 
 #### Scenario: Elevated Windows snapshot
 - **WHEN** an elevated process on Windows calls `take_snapshot()`
@@ -24,3 +24,19 @@ the full connection set.
 #### Scenario: Windows enrichment failure is marked, not fatal
 - **WHEN** a single record's enrichment fails on Windows (unqueryable process, exited process)
 - **THEN** the record is returned marked incomplete with a distinguishable reason, and the rest of the set is unaffected
+
+### Requirement: Windows UDP snapshot returns bound endpoints
+On Windows, the IP Helper API exposes the bound-UDP endpoint table, not
+connected UDP sockets: `MIB_UDPROW_OWNER_PID` / `MIB_UDP6ROW_OWNER_PID` carry
+no remote endpoint members. The Windows snapshot SHALL therefore return each
+bound UDP endpoint with its local address, local port and owning PID, and a
+zero remote endpoint; the connected-vs-unconnected distinction is not
+available in user mode on Windows and is not reported.
+
+#### Scenario: Bound UDP endpoint on Windows
+- **WHEN** a process binds a UDP socket on Windows and `take_snapshot()` is called
+- **THEN** a record is returned with the local endpoint, local port and owning process, and a zero remote endpoint
+
+#### Scenario: No connected-UDP distinction on Windows
+- **WHEN** a Windows snapshot enumerates UDP
+- **THEN** it reports the bound endpoints as-is without claiming a connected/unconnected distinction, since the API does not expose one

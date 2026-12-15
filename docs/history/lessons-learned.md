@@ -200,3 +200,38 @@ re-derived in conversation, instead of caught by a standing rule. Lesson: a
 rule that exists only in prose and is applied only "when remembered" is the
 same documentation-theatre defect as the skill and clang-tidy — it needs a
 mechanism that fires before the mistake, not after.
+
+### 2026-12-15 — Commit ownership surfaced three unresolved findings
+
+The guardrails work (2026-12-15, above) fixed the *boundary* but left commit
+ownership as prose, and today's first `windows-v1` slice exposed the gap three
+ways. Each is a finding to think through separately; none is a bug to fix right
+now.
+
+1. **The static contract contradicted itself.** `AGENTS.md` still carried the
+   pre-retro rule "Leave the working tree dirty… Do not commit unless the task
+   file says the run lead owns the commit" *next to* the retro decision "the run
+   lead makes the checkpoint commit". The orchestrator wrote a brief from the
+   stale line ("Do NOT commit"), which the owner caught. The contradiction was
+   removed the same session (the rule now reads: run lead commits and never
+   pushes; the orchestrator verifies and pushes, and commits only when a run
+   dies before its checkpoint). Lesson: a decision recorded in two places
+   drifts — the retro resolution must replace the old wording in the same file,
+   not sit beside it.
+2. **git identity cannot distinguish the two hands.** Every commit in history has
+   `author == committer` (all `BlaineZeMono <igodunov75@gmail.com>`), because
+   both the orchestrator and the run lead run under one host user. So "who made
+   this commit" is not recoverable from git, and the pre-launch split + the
+   two-hands hook still leave *who owns the commit* as a prose assertion, not a
+   checkable fact. A deterministic control mechanism — distinct committer
+   identity per hand, or a staging/commit guard — is the open item; no mechanism
+   chosen. Status: open; tracked in the todo list, not acted on.
+3. **Direct top-level `@architect` runs have no run lead, so the commit is the
+   orchestrator's.** A top-level role launch (docs-only, `acceptEdits`) bypasses
+   the run lead entirely, so "the lead commits" cannot apply — there is no lead.
+   It happens to stay consistent with the two-hands rule because the architect's
+   files (`docs/adr/`, the change's `design.md`) live in the orchestrator's own
+   commit-hand, but that is a coincidence of file membership, not a stated rule.
+   The split is: `@architect` as a subagent inside a slice → the run lead
+   commits; `@architect` launched top-level → the orchestrator commits. Status:
+   recorded, not yet written into the contract.

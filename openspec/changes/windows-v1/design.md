@@ -33,7 +33,9 @@ throughout and not re-argued here):
 - Network-namespace identity is zero on Windows: `netns_inode=0`,
   `netns_cookie=0`, `is_container=false` (ADR-0009).
 - The snapshot path uses standard OS interfaces and no stream state
-  (ADR-0010); connected UDP is selected by a non-zero remote endpoint.
+  (ADR-0010). Connected UDP is selected by a non-zero remote endpoint on
+  Linux (ADR-0010); on Windows the IP Helper tables carry no remote endpoint,
+  so the snapshot returns bound UDP endpoints with remote zero (Decision 1).
 - Enrichment failure marks a record incomplete, never drops it (SS-2);
   `take_snapshot()` works without elevation (SPEC §6.2).
 - C++ style per ADR-0014/0017; `include/synsight/` stays platform-free
@@ -95,16 +97,31 @@ ADR-0010's `/proc` mapping phase simply does not exist. Design shape:
   documentation** (tasks.md 2.1 says the same). The design fixes the elevated
   classes and the record shape now; the unelevated class selection is
   implemented against the task-4.3 evidence. See Risks.
-- **Connected-UDP selection** carries ADR-0010's rule unchanged: a UDP row is
-  kept only when its remote endpoint is non-zero — an unconnected socket is
-  the only kind without one, and the Windows table encodes it as a zero
-  remote address/port. All TCP states the table reports are kept, including
-  listeners (mirrors the Linux walk, poc-v1 design Decision 4).
+- **UDP rows are bound endpoints, remote projected zero (variant A,
+  owner-decided 2026-12-15).** The IP Helper OWNER_PID UDP tables are the
+  *bound*-endpoint tables: `MIB_UDPROW_OWNER_PID` carries
+  `{dwLocalAddr, dwLocalPort, dwOwningPid}` and `MIB_UDP6ROW_OWNER_PID`
+  carries `{ucLocalAddr, dwLocalScopeId, dwLocalPort, dwOwningPid}` — no
+  remote endpoint members exist, and no user-mode API exposes UDP remote
+  endpoints, so connected-vs-unconnected is indistinguishable on Windows.
+  The snapshot therefore returns each bound UDP endpoint with its local
+  address, local port and owning PID, and a zero remote endpoint; the
+  connected-vs-unconnected distinction is not available in user mode on
+  Windows and is not reported (delta-spec requirement "Windows UDP snapshot
+  returns bound endpoints"). ADR-0010's Linux connected-UDP rule — keep a
+  UDP row only when its remote endpoint is non-zero — selects connected UDP
+  from a socket table that carries remote endpoints; it has no Windows
+  analogue and does not carry over. All TCP states the table reports are
+  kept, including listeners (mirrors the Linux walk, poc-v1 design Decision
+  4).
 - **Row decoding**: the table blob's fields are little-endian host memory of
-  a little-endian platform (all supported Windows architectures are LE), and
-  the port fields are network byte order, per the API documentation — the
-  decoder reads both explicitly and converts ports with an explicit swap, no
-  `ntohs` dependency (Decision 3 keeps the decoder free of platform headers).
+  a little-endian platform (all supported Windows architectures are LE), but
+  two kinds of field are network byte order: the port fields, per the API
+  documentation, and the IPv4 address DWORDs (`in_addr` format — the
+  documentation suggests `ntohl`). The decoder reads ports with an explicit
+  swap and addresses as verbatim octets (doc-faithful either way), with no
+  `ntohs` dependency (Decision 3 keeps the decoder free of platform
+  headers).
   The `MIB_TCP_STATE_*` set maps onto `TcpState`; `DELETE_TCB` has no
   SOCK_DIAG analogue and maps to `TcpState::Unknown`. IPv4-mapped IPv6 rows
   are projected per the snapshot spec: family `Ipv6`, the canonical
@@ -176,8 +193,8 @@ that is where the fixture tests run.
   the Linux transport is exercised by the e2e suite.
 - `tests/unit/` fixture tests mirror `test_netlink_diag_parser.cpp`:
   `test_iphlp_parse_*.cpp` covering every TCP state, both families,
-  dual-stack rows, byte order, connected/unconnected UDP, and the
-  UTF-16/basename/error-mapping helpers (tasks 1.1–1.3).
+  dual-stack rows, byte order, bound UDP endpoints (remote projected zero),
+  and the UTF-16/basename/error-mapping helpers (tasks 1.1–1.3).
 
 This is what makes the Windows parsers verifiable on Linux CI: everything
 that can be wrong about decoding a table is wrong in a pure function, and
