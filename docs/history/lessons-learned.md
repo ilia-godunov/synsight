@@ -99,6 +99,14 @@ The owner flagged this as the concern that matters ("99% of the work was done
 by Pro"). Status stays open; the dollar magnitude is in
 `docs/economics/usage_actuals.md`, the shape here.
 
+The exact subagent invocation count, from every Claude Code transcript's
+`Agent`/`Task` tool-use (`subagent_type`): **qa 11, implementer 4, architect 2,
+implementer-lite 1, release 1, reviewer 1 — 20 total.** This is the same fact
+as the paragraph above, now precise: `qa` dominates as designed; the three
+one-shot gates (architect/reviewer/release) each fired once; `implementer` ran
+four times (the core/backend slices); and `implementer-lite` ran once — the
+whole CLI/test/bench/docs volume went through the lead's pro lane instead.
+
 ### 2026-12-14 — The vendored C++ style skill never actually loaded
 
 ADR-0014 vendored the MIT `cpp-coding-standards` skill (a 22 KB digest of the
