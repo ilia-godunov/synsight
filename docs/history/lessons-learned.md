@@ -86,16 +86,18 @@ different lead brief. None was chosen. Status: **open — no rule decided; left
 as-is by the owner.** The measurable consequence for the forecast is that
 implementer-lite work is being billed on the pro lane, not flash.
 
-The whole-project measure, summed from every run's `modelUsage` (Dec 15):
-**$133.19 on deepseek-v4-pro (93.2%) vs $9.78 on deepseek-flash (6.8%)**, total
-$142.97. The 6.8% flash is almost entirely `qa` verification plus one `release`;
-all implementation work ran on pro. That is the correct split for the
-`implementer` lane (bpf/src/core/src/linux — hidden invariants, pro by design)
-and for `architect`/`reviewer` (opus by role table); the leak is the
-`implementer-lite` volume (CLI, tests, bench, docs, mechanical edits) that the
-lead did itself on pro instead of delegating to the flash lane. The owner
-flagged this as the concern that matters ("99% of the work was done by Pro").
-Status stays open with this as the measured cost of the unresolved lane rule.
+The whole-project dollar figure, from the DeepSeek Platform portal (the
+authoritative billing source): **$18.92 total** ($13.95 + $4.97, 2026-12-14 and
+2026-12-15). An earlier figure here — $142.97, summed from Claude Code's
+`modelUsage.costUSD` — was withdrawn as wrong by ~8×: Claude Code prices
+DeepSeek-route models with `costBasis: "unknown"`, so its per-run `costUSD`
+uses the wrong rate table. The lane *shape* is a transcript fact regardless of
+dollars: flash materialised almost exclusively as the `qa` subagent (plus one
+`release`); implementation work ran on pro, because the lead did the
+`implementer-lite` volume itself instead of delegating it to the flash lane.
+The owner flagged this as the concern that matters ("99% of the work was done
+by Pro"). Status stays open; the dollar magnitude is in
+`docs/economics/2026-12-15-actuals.md`, the shape here.
 
 ### 2026-12-14 — The vendored C++ style skill never actually loaded
 
