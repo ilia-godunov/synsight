@@ -468,13 +468,31 @@ would be an unverified claim about the core).
   carry pid 0 and `completeness:2` `ProcessExited`) — the known SS-2
   marking behaviour, not a class-selection defect. No mitigation remains.
 - [Risk] **Dual-stack sockets may appear in both the IPv4 and the IPv6
-  table** (the IPv4-mapped view plus the native view of one socket), which
-  would double-report a connection. The documented behaviour is ambiguous and
-  the design does not guess.
-  → Mitigation: the parser decodes each table independently and projects
-  IPv4-mapped rows losslessly; whether a dedup rule is needed is decided
-  against the task-4.3 evidence, and the rule would live in the backend's
-  row-merging step, not in the parsers. Open Questions.
+  table** (the IPv4-mapped view plus the native view of one socket) —
+  **closed by live evidence: no cross-table dedup rule is needed.** A
+  dedicated dual-stack test on the owner's Windows machine (2026-12-16) ran
+  a dual-mode `TcpListener` bound to `[::]:45678` (IPv6Any,
+  `DualMode = true`) with an IPv4 client connecting to `127.0.0.1:45678`,
+  then `snapshot --json`. The output contained exactly four records for
+  port 45678, no others, all carrying pid 27288 (`pwsh.exe`) and
+  `completeness:0`: `Established` `127.0.0.1:1392 → 127.0.0.1:45678`
+  (client half) and `Established` `127.0.0.1:45678 → 127.0.0.1:1392`
+  (server half), both family Ipv4 — the two ends of the one IPv4
+  connection, correct by construction — plus `Listen` `0.0.0.0:45678` and
+  `Listen` `:::45678`.
+  → Conclusion: the established connection appears in its native family
+  only — no IPv4-mapped `::ffff:127.0.0.1` row appeared in the IPv6 table,
+  so the "mapped view plus native view" double-report this risk guarded did
+  not materialise. The two Listen rows are legitimate, not duplicates:
+  `GetExtendedTcpTable`/`GetExtendedUdpTable` return `0.0.0.0:<port>` and
+  `:::<port>` as separate rows, and the API exposes no way to distinguish
+  one dual-stack socket (DualMode) from two separate binds (one `AF_INET`
+  wildcard + one `AF_INET6` wildcard) — both produce the identical
+  two-row shape. A dedup rule would collapse a legitimate two-socket bind
+  into one and corrupt the data; the correct behaviour is to report each
+  table row as-is, which is what the current implementation does (the
+  parsers keep decoding each table independently and projecting
+  IPv4-mapped rows losslessly, Decision 1). No mitigation remains.
 - [Risk] **PID reuse between enumeration and `OpenProcess`** attributes a
   record to the wrong process instance — the same class of race the Linux
   `/proc` walk carries (ADR-0010's best-effort cut).
@@ -536,10 +554,17 @@ recorded as such:
 
 ## Open Questions
 
-- **Dual-stack dedup** (Risks): whether one dual-stack socket appears in both
-  the IPv4 and IPv6 tables, and therefore whether the backend needs a
-  cross-table dedup rule. Settled by the task-4.3 live evidence, not before;
-  if needed, the rule lands in the backend's merge step.
+- **Dual-stack dedup** (Risks) — **settled by a dedicated dual-stack live
+  test (owner's Windows machine, 2026-12-16)**: no cross-table dedup rule
+  is needed. A dual-mode `TcpListener` bound to `[::]:45678` with an IPv4
+  client connecting to `127.0.0.1:45678` produced exactly four records for
+  port 45678: the two `Established` ends of the one IPv4 connection in the
+  IPv4 table only (no IPv4-mapped `::ffff:127.0.0.1` duplicate in the IPv6
+  table), and the `Listen` `0.0.0.0:45678` and `:::45678` wildcard rows.
+  The wildcard pair is legitimate, not a duplicate: the API cannot
+  distinguish one dual-stack socket (DualMode) from two separate binds, so
+  reporting each table row as-is (the current implementation) is correct —
+  collapsing the pair would corrupt a legitimate two-socket bind into one.
 - **The exact unelevated table classes** (Risks, task 2.1) — **settled by
   the task-4.3 live evidence (owner's Windows machines, 2026-12-15)**: the
   OWNER_PID classes return the full table without elevation, so no class
