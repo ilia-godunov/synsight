@@ -7,8 +7,12 @@
 flows owned by processes, as a point-in-time snapshot and as a live event stream.
 `synsight-cli` is a diagnostic front end used to exercise and measure it.
 
-Linux is the implementation target. Windows is carried as an interface only (see
-`docs/adr/0012-windows-backend-deferred.md`).
+Linux is the full implementation target: snapshot plus the live event stream.
+Windows 10 (version 1809+) carries the point-in-time snapshot backend via the
+IP Helper API — `check` and `snapshot` work, while `monitor` and `sync` exit 3
+until the event stream lands in `windows-v2`. See
+[`docs/adr/0018-windows10-backend.md`](docs/adr/0018-windows10-backend.md) and
+[`docs/building.md`](docs/building.md) §7.
 
 Status: in progress. The agreed scope, requirements and non-goals are in
 [`SPEC.md`](SPEC.md); the capability specifications live in `openspec/` and are

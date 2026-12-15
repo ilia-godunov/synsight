@@ -20,17 +20,33 @@
 
 #include "synsight/synsight.hpp"
 
+#include "cli/format_address.hpp"
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winternl.h>
+
+#include "windows10_probe.hpp"
+#else
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <sys/utsname.h>
 #include <unistd.h>
+
+#include <csignal>
+#endif
 
 #include <array>
 #include <atomic>
 #include <cerrno>
 #include <charconv>
 #include <chrono>
-#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -64,6 +80,7 @@ constexpr int max_duration_seconds = 86400;
 constexpr std::uint64_t ns_per_second = 1'000'000'000ull;
 constexpr std::uint64_t ns_per_millisecond = 1'000'000ull;
 
+#ifndef _WIN32
 // Capability bit numbers (capabilities(7)): CAP_BPF=39, CAP_PERFMON=38,
 // CAP_NET_ADMIN=12, CAP_DAC_READ_SEARCH=2, CAP_SYS_PTRACE=19.
 constexpr std::uint64_t bit_cap_bpf = 1ull << 39;
@@ -77,6 +94,7 @@ constexpr std::uint64_t bit_cap_sys_ptrace = 1ull << 19;
 // main thread.
 volatile std::sig_atomic_t sigint_received = 0;
 extern "C" void handle_sigint(int /*signal*/) { sigint_received = 1; }
+#endif  // _WIN32
 
 enum class OutputFormat { Human, Jsonl };
 
@@ -379,14 +397,6 @@ const ConnectionInfo& event_connection(const NetworkEvent& event) {
 
 // --- formatting --------------------------------------------------------------
 
-std::string format_address(const IpAddress& address) {
-  char buffer[INET6_ADDRSTRLEN]{};
-  const int family = address.family == AddressFamily::Ipv4 ? AF_INET : AF_INET6;
-  const char* result =
-      inet_ntop(family, address.bytes.data(), buffer, sizeof buffer);
-  return result != nullptr ? std::string(result) : std::string("<invalid>");
-}
-
 std::string format_endpoint(const Endpoint& endpoint) {
   return format_address(endpoint.address) + ':' +
          std::to_string(endpoint.port);
@@ -404,7 +414,12 @@ std::string format_wall_ns(std::uint64_t wall_ns) {
   const auto milliseconds =
       static_cast<unsigned>((wall_ns / ns_per_millisecond) % 1000u);
   std::tm broken_down{};
+#ifdef _WIN32
+  // gmtime_s takes the destination first; Linux gmtime_r takes it second.
+  (void)gmtime_s(&broken_down, &seconds);
+#else
   gmtime_r(&seconds, &broken_down);
+#endif
   // put_time renders from the same broken-down time into a growing stream —
   // the previous snprintf needed between 25 and 77 bytes for a 5-digit year
   // and the fixed 40-byte buffer truncated it (-Wformat-truncation).
@@ -420,6 +435,56 @@ struct HostInfo {
   std::string arch;
 };
 
+#ifdef _WIN32
+const HostInfo& host_info() {
+  static const HostInfo info = [] {
+    HostInfo result;
+#if defined(_M_X64)
+    result.arch = "x64";
+#elif defined(_M_ARM64)
+    result.arch = "arm64";
+#elif defined(_M_IX86)
+    result.arch = "x86";
+#else
+    result.arch = "unknown";
+#endif
+    // RtlGetVersion lives in ntdll.dll, which is always loaded; resolving it
+    // dynamically keeps ntdll.lib out of the link line (design.md Decision 6:
+    // no link library beyond iphlpapi/mincore). The documented signature is
+    // NTSTATUS RtlGetVersion(PRTL_OSVERSIONINFOW); NTSTATUS is LONG and the
+    // Win32 API calling convention is WINAPI (__stdcall).
+    using RtlGetVersionFn = LONG(WINAPI*)(RTL_OSVERSIONINFOW*);
+    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    if (ntdll != nullptr) {
+      const auto proc = GetProcAddress(ntdll, "RtlGetVersion");
+      if (proc != nullptr) {
+#pragma warning(push)
+#pragma warning(disable: 4191)
+        const auto rtl_get_version = reinterpret_cast<RtlGetVersionFn>(proc);
+#pragma warning(pop)
+        RTL_OSVERSIONINFOW version{};
+        version.dwOSVersionInfoSize = static_cast<ULONG>(sizeof(version));
+        if (rtl_get_version(&version) == 0) {
+          result.os = "Windows";
+          if (version.dwMajorVersion == 10u && version.dwMinorVersion == 0u) {
+            result.os += version.dwBuildNumber >= 22000u ? " 11" : " 10";
+          } else {
+            result.os += " ";
+            result.os += std::to_string(version.dwMajorVersion);
+            result.os += ".";
+            result.os += std::to_string(version.dwMinorVersion);
+          }
+          result.kernel = std::to_string(version.dwMajorVersion) + "." +
+                          std::to_string(version.dwMinorVersion) + "." +
+                          std::to_string(version.dwBuildNumber);
+        }
+      }
+    }
+    return result;
+  }();
+  return info;
+}
+#else
 const HostInfo& host_info() {
   static const HostInfo info = [] {
     HostInfo result;
@@ -433,6 +498,7 @@ const HostInfo& host_info() {
   }();
   return info;
 }
+#endif  // _WIN32
 
 void write_json_header(JsonWriter& writer, const ClockAnchor& anchor) {
   const HostInfo& host = host_info();
@@ -732,6 +798,7 @@ class EventPrinter {
   const ClockAnchor& anchor_;
 };
 
+#ifndef _WIN32
 // --- host probes (read-only: /proc and /sys, never a session) ----------------
 
 // The probe answers for the process as it will run: with its effective
@@ -903,9 +970,13 @@ std::string stream_unavailable_reason(const HostProbe& probe) {
   }
   return "";
 }
+#endif  // _WIN32
 
 // --- check -------------------------------------------------------------------
 
+const char* yes_no(bool value) { return value ? "yes" : "no"; }
+
+#ifndef _WIN32
 void write_check_record_json(OutputSink& sink, std::string_view subsystem,
                              bool supported, std::string_view reason,
                              const HostProbe& probe) {
@@ -966,10 +1037,62 @@ void write_check_record_json(OutputSink& sink, std::string_view subsystem,
   writer.end_object();
   sink.write_line(writer.str());
 }
+#endif  // _WIN32
 
-const char* yes_no(bool value) { return value ? "yes" : "no"; }
+#ifdef _WIN32
+// Windows check records keep the Linux check shape (type/subsystem/supported
+// plus reason when unsupported) and omit the Linux-only probe fields.
+void write_windows_check_record_json(OutputSink& sink,
+                                     std::string_view subsystem, bool supported,
+                                     std::string_view reason) {
+  JsonWriter writer;
+  writer.start_object();
+  writer.key("type");
+  writer.value_string("check");
+  writer.key("subsystem");
+  writer.value_string(subsystem);
+  writer.key("supported");
+  writer.value_bool(supported);
+  if (!reason.empty()) {
+    writer.key("reason");
+    writer.value_string(reason);
+  }
+  writer.end_object();
+  sink.write_line(writer.str());
+}
+#endif  // _WIN32
 
 int run_check(const Options& options) {
+#ifdef _WIN32
+  const windows10::Windows10Probe probe = windows10::probe_windows10();
+  const bool snapshot_supported = probe.snapshot_supported;
+  const bool stream_supported = probe.stream_supported;
+  // The agreed stream-absence convention (proposal Open Questions, design.md
+  // Decision 6): the stream does not exist on Windows until windows-v2.
+  const std::string stream_reason =
+      stream_supported ? std::string() : std::string("InsufficientPrivileges");
+
+  if (options.format == OutputFormat::Jsonl) {
+    OutputSink sink(std::cout);
+    write_windows_check_record_json(sink, "snapshot", snapshot_supported, "");
+    write_windows_check_record_json(sink, "stream", stream_supported,
+                                    stream_reason);
+    return exit_success;
+  }
+
+  std::cout << "elevated: "
+            << (probe.token_query_ok ? yes_no(probe.elevated) : "unknown")
+            << '\n';
+  std::cout << "iphlp: "
+            << (probe.iphlp_available ? "available" : "unavailable") << '\n';
+  std::cout << "snapshot: "
+            << (snapshot_supported ? "supported" : "unsupported") << '\n';
+  std::cout << "stream: "
+            << (stream_supported ? std::string("available")
+                                 : "unavailable (" + stream_reason + ")")
+            << '\n';
+  return exit_success;
+#else
   const HostProbe probe = probe_host();
   const std::string stream_reason = stream_unavailable_reason(probe);
   const bool stream_supported = stream_reason.empty();
@@ -1020,6 +1143,7 @@ int run_check(const Options& options) {
                                  : "unavailable (" + stream_reason + ")")
             << '\n';
   return exit_success;
+#endif  // _WIN32
 }
 
 // --- snapshot ----------------------------------------------------------------
@@ -1053,6 +1177,7 @@ int run_snapshot(const Options& options) {
 
 // --- monitor / sync ----------------------------------------------------------
 
+#ifndef _WIN32
 void install_sigint_handler() {
   std::signal(SIGINT, handle_sigint);
 }
@@ -1070,6 +1195,7 @@ bool observation_done(const Monitor& monitor,
   }
   return false;
 }
+#endif  // _WIN32
 
 int refuse_stream_start(std::string_view command, ErrorCode code) {
   if (code == ErrorCode::BtfNotAvailable) {
@@ -1293,6 +1419,15 @@ void handle_event(EventPrinter& printer, const NetworkEvent& event,
 }
 
 int run_monitor(const Options& options) {
+#ifdef _WIN32
+  (void)options;
+  // The event stream is windows-v2; refuse before constructing a Monitor or
+  // touching a trace file (windows-v1 cli delta spec).
+  std::fprintf(stderr,
+               "synsight-cli: monitor: unsupported: the event stream does not "
+               "exist on Windows (windows-v2)\n");
+  return exit_unsupported;
+#else
   // The trace file is opened up front (I/O errors are an operational
   // failure before the session starts) and only when tracing is on:
   // --no-trace skips the dump entirely, so no file is created.
@@ -1342,6 +1477,7 @@ int run_monitor(const Options& options) {
   }
 
   return finish_session("monitor", session, options, trace_file.get());
+#endif  // _WIN32
 }
 
 void write_sync_report_json(OutputSink& sink,
@@ -1378,6 +1514,15 @@ bool sync_agrees(const std::atomic<std::uint64_t>& violations,
 }
 
 int run_sync(const Options& options) {
+#ifdef _WIN32
+  (void)options;
+  // The event stream is windows-v2; refuse before constructing a Monitor or
+  // touching a trace file (windows-v1 cli delta spec).
+  std::fprintf(stderr,
+               "synsight-cli: sync: unsupported: the event stream does not "
+               "exist on Windows (windows-v2)\n");
+  return exit_unsupported;
+#else
   std::unique_ptr<std::ofstream> trace_file;
   if (!options.no_trace) {
     trace_file = open_trace_file(options);
@@ -1456,6 +1601,7 @@ int run_sync(const Options& options) {
     return session_result;
   }
   return agreement ? exit_success : exit_operational_failure;
+#endif  // _WIN32
 }
 
 // --- argument parsing --------------------------------------------------------

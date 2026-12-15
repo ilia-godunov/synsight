@@ -126,11 +126,45 @@ changes it. The table dies with the archive.
 
 ## 4. CLI, docs, live
 
-- [ ] 4.1 CLI `check`/`snapshot` on Windows via the probe + backend: `check`
+- [x] 4.1 CLI `check`/`snapshot` on Windows via the probe + backend: `check`
   reports snapshot supported / stream unsupported; `snapshot` emits records.
   Verify: live (slice 4) and/or the Windows smoke.
-- [ ] 4.2 Docs: `docs/building.md` Windows toolchain section; README
+  — Evidence: `src/cli.cpp` ported per design.md Decision 6 portability map —
+  pure platform-independent `format_address` (`src/cli/format_address.hpp`,
+  replaces `inet_ntop`, no `ws2_32`), `host_info` via dynamically resolved
+  `RtlGetVersion` + `_M_X64`/`_M_ARM64` (no new link library), `gmtime_s`,
+  Linux probes/signal code guarded `#ifndef _WIN32`, Windows `check` routed
+  through `windows10::probe_windows10()` emitting
+  `{"subsystem":"snapshot","supported":true}` +
+  `{"subsystem":"stream","supported":false,"reason":"InsufficientPrivileges"}`
+  (the agreed stream-absence convention, Decision 6), `monitor`/`sync` refuse
+  with exit 3 and a stderr diagnostic naming the stream absence before any
+  session or trace file is touched; CLI target un-gated under WIN32 in
+  CMakeLists.txt (`/W4`, `src/windows10` include path). Linux unchanged:
+  `scripts/verify.sh` exit 0 — 27/27 tests passed (29 registered, 2 disabled
+  by design), `cli.hermetic` green with zero test-source changes, new
+  `unit.test_cli_format_address` green (formatter byte-identical to
+  `inet_ntop`, cross-checked over 8,500 addresses). The `windows` CI job
+  gained the smoke steps (`check --json` exit 0 snapshot-supported +
+  stream-unsupported; `snapshot --json` exit 0 with valid JSONL; `monitor
+  --duration 1` and `sync --window 1` exit 3, stdout empty, stderr naming the
+  stream absence). HONEST CAVEAT: the smoke steps are written here but execute
+  ONLY in the post-push `windows` job — this host has no MSVC, so the MSVC
+  compile of the CLI and the Windows command contract remain UNVERIFIED until
+  that job runs; the Linux half of 4.1's verification (unchanged Linux output)
+  is green.
+- [x] 4.2 Docs: `docs/building.md` Windows toolchain section; README
   platform-support note. Verify: rendered, correct.
+  — Evidence: `docs/building.md` retitled to cover both platforms — sections
+  1–6 marked as the Linux path, new §7 "Building on Windows (MSVC)" with
+  prerequisites (VS Build Tools/MSVC, CMake ≥ 3.20, Ninja, 1809+ floor per
+  ADR-0018), the exact configure/build/ctest commands the CI job runs, what
+  works on Windows (`check`/`snapshot`; `monitor`/`sync` exit 3 — stream is
+  windows-v2) and what the job proves vs task 4.3's live verification; README
+  platform-support note replaces the "interface only (ADR-0012)" lines with
+  the ADR-0018 snapshot-backend support statement pointing at
+  `docs/adr/0018-windows10-backend.md` and `docs/building.md` §7. Reviewed
+  against the actual `windows` CI job steps and ADR-0018 — accurate.
 - [ ] 4.3 Live verification on the owner's Windows machines (human bridge):
   unelevated own-process snapshot, elevated full set, `check` truth. Verify:
   owner-confirmed output.

@@ -1,11 +1,12 @@
-# Building and testing SynSight on another Ubuntu machine
+# Building and testing SynSight
 
 How to build `libsynsight` + `synsight-cli` and run the test suites from a
-clean checkout. Written against the state of the repository at `poc-v1`
-completion; the tested reference is Ubuntu 24.04 on kernel
-`6.8.0-155-generic`, amd64.
+clean checkout. Sections 1–6 cover the Linux (Ubuntu 24.04) path — the full
+implementation target, snapshot + live event stream — with the tested
+reference Ubuntu 24.04 on kernel `6.8.0-155-generic`, amd64. Section 7 covers
+the Windows 10 (1809+) path (MSVC, snapshot only; ADR-0018).
 
-Two privilege tiers exist by design (ADR-0005, ADR-0010):
+On Linux, two privilege tiers exist by design (ADR-0005, ADR-0010):
 
 - **Unprivileged** — build, the whole hermetic test suite, and the CLI's
   `check` / `snapshot` commands. No root, no capabilities.
@@ -16,7 +17,7 @@ Two privilege tiers exist by design (ADR-0005, ADR-0010):
 Everything through the capability-gated tier is optional for building and
 trying the project; it is only needed to exercise the live stream.
 
-## 1. Install the toolchain
+## 1. Install the toolchain (Ubuntu/Linux)
 
 ```sh
 sudo apt update
@@ -53,7 +54,7 @@ the spec-validation step and the spec workflow:
 npm install -g @fission-ai/openspec
 ```
 
-## 2. Clone and build (unprivileged)
+## 2. Clone and build (unprivileged, Linux)
 
 ```sh
 git clone git@github.com:ilia-godunov/synsight.git
@@ -66,7 +67,7 @@ This produces `build/libsynsight.a` (with the embedded BPF objects), the
 `build/synsight-cli` executable, the BPF skeletons under `build/bpf/`, and all
 the test binaries. No privileges needed.
 
-## 3. Test
+## 3. Test (Linux)
 
 The hermetic suite (fake platform backend, no privileges, no kernel):
 
@@ -84,7 +85,7 @@ scripts/verify.sh
 The capability-gated e2e tests are `DISABLED` in the default configuration, so
 `ctest` with no arguments and `verify.sh` both run only the hermetic suite.
 
-## 4. Try the CLI (unprivileged)
+## 4. Try the CLI (unprivileged, Linux)
 
 ```sh
 ./build/synsight-cli --version
@@ -97,7 +98,7 @@ The capability-gated e2e tests are `DISABLED` in the default configuration, so
 diagnostics to stderr; exit codes are 0 (success), 1 (operational failure),
 2 (usage), 3 (unsupported host/privileges).
 
-## 5. The privileged tier (stream)
+## 5. The privileged tier (stream, Linux)
 
 The stream needs the capability set
 `cap_bpf,cap_perfmon,cap_net_admin,cap_dac_read_search,cap_sys_ptrace` on the
@@ -137,7 +138,7 @@ ctest --test-dir build -L privileged --output-on-failure
 `apply-caps.sh` step uses the host-specific docker helper — on a fresh machine,
 run the four commands above instead.
 
-## 6. Release build and install (optional)
+## 6. Release build and install (Linux, optional)
 
 ```sh
 scripts/build-release.sh                 # Release build of lib + CLI in build-rel/
@@ -149,7 +150,81 @@ The install ships the 8 public headers, `libsynsight.a`, `synsight-cli`, and
 `LICENSE` / `NOTICE` / `COPYING.GPL-2.0`. A consumer links
 `-lsynsight -lbpf -pthread`.
 
+## 7. Building on Windows (MSVC)
+
+Windows 10 version 1809+ / Server 2019+ (build 17763) is supported for the
+point-in-time **snapshot** backend via the IP Helper API (ADR-0018). The live
+event stream does not exist on Windows yet (`windows-v2`): `check` reports the
+stream unsupported and `monitor` / `sync` are refused with exit code 3.
+
+### Prerequisites
+
+- Visual Studio Build Tools (or Visual Studio) with the **MSVC C++ build
+  tools** workload and a Windows 10 SDK. The 1809 / build 17763 floor is the
+  support boundary (ADR-0018); the `windows-latest` CI runner supplies a
+  current SDK.
+- CMake ≥ 3.20 and Ninja on `PATH`.
+- A Visual Studio Developer Command Prompt/PowerShell, or the CI job's
+  `ilammy/msvc-dev-cmd@v1` action, so the MSVC compiler and SDK environment
+  are loaded. The toolchain is MSVC + Ninja; clang-cl and mingw are not
+  supported (ADR-0018).
+- No libbpf, clang, bpftool or Linux headers are needed: the Linux backend
+  and BPF pipeline are gated out under the CMake `WIN32` variable, and the
+  Windows library links only the Windows system libraries `iphlpapi` and
+  `mincore`.
+
+### Configure, build and test
+
+```powershell
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSYNSIGHT_PRIVILEGED_TESTS=OFF
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+This produces `build\synsight.lib`, `build\synsight-cli.exe` and the test
+binaries. The hermetic suite — the platform-independent core tests, the pure
+IP Helper parser tests and the platform-independent CLI formatter test — needs
+no privileges. `SYNSIGHT_PRIVILEGED_TESTS=OFF` matches `scripts/verify.sh` and
+the CI job.
+
+The `.github/workflows/ci.yml` `windows` job runs exactly those three commands
+on `windows-latest` with MSVC + Ninja and then runs CLI smoke steps
+(`check --json`, `snapshot --json`, and the `monitor`/`sync` refusals). When
+green, the job proves that the platform-free core, the pure IP Helper parsers
+and the CLI compile under MSVC, that the platform-independent hermetic tests
+pass, and that the CLI's Windows command contract holds. It does **not** prove
+live Win32 API behaviour — IP Helper table contents, token elevation,
+`OpenProcess` + `QueryFullProcessImageNameW` attribution, and the exact
+unelevated table-class behaviour are verified on the owner's real Windows
+machines in task 4.3 of `windows-v1`.
+
+### What works on Windows
+
+```powershell
+.\build\synsight-cli.exe check
+.\build\synsight-cli.exe check --json
+.\build\synsight-cli.exe snapshot
+.\build\synsight-cli.exe snapshot --json
+```
+
+- `check` reports `snapshot` supported and `stream` unsupported with reason
+  `InsufficientPrivileges` (the agreed stream-absence convention, design.md
+  Decision 6). The human output also reports the measured elevation and
+  IP Helper availability. Exit code 0; stderr stays empty.
+- `snapshot` emits the current connection set in the same human and JSONL
+  shapes as Linux. Without elevation it returns the own-process subset; with
+  elevation the full set the caller is permitted to query. Process-path
+  enrichment failures mark the record incomplete (`completeness`) instead of
+  dropping it (ADR-0018). UDP rows are bound endpoints with a zero remote
+  endpoint, because the IP Helper OWNER_PID UDP tables carry no remote
+  address.
+- `monitor` and `sync` are refused: they exit 3 with a stderr diagnostic
+  naming the stream absence, before starting a session or touching a trace
+  file. The event stream is `windows-v2`.
+
 ## Gotchas
+
+The gotchas below are Linux-specific except where noted.
 
 - **Build on a real filesystem** (ext4/xfs/btrfs). File capabilities need xattr
   support; a network mount or a `nosuid` mount silently drops them and the

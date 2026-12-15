@@ -196,14 +196,20 @@ if(NOT WIN32)
   add_custom_target(bpf ALL DEPENDS ${SYNSIGHT_BPF_SKELETONS})
 endif()
 
-# CLI front end (poc-v1 slice 5): check, snapshot, monitor, sync — a thin
-# adapter over the public API (SS-12, SS-13, design.md Decision 10).
-# Linux-only until the Windows CLI probe split lands (slice 4): src/cli.cpp
-# includes <arpa/inet.h>, <sys/utsname.h> and <unistd.h>, so the target and
-# its install rule are gated under NOT WIN32.
-if(NOT WIN32)
-  add_executable(synsight-cli src/cli.cpp)
-  target_link_libraries(synsight-cli PRIVATE synsight)
+# CLI front end (poc-v1 slice 5; windows-v1 slice 4): check, snapshot,
+# monitor, sync — a thin adapter over the public API (SS-12, SS-13,
+# design.md Decision 10). The Windows probe split has landed (design.md
+# Decision 6): under _WIN32 src/cli.cpp calls windows10::probe_windows10()
+# and refuses monitor/sync, so the target builds on both hosts.
+add_executable(synsight-cli src/cli.cpp)
+target_link_libraries(synsight-cli PRIVATE synsight)
+target_include_directories(synsight-cli PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/windows10
+)
+if(MSVC)
+  target_compile_options(synsight-cli PRIVATE /W4)
+else()
   target_compile_options(synsight-cli PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
@@ -227,6 +233,7 @@ function(synsight_add_unit_test name)
   add_executable(${name} tests/unit/${name}.cpp)
   target_link_libraries(${name} PRIVATE synsight)
   target_include_directories(${name} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core
     ${CMAKE_CURRENT_SOURCE_DIR}/src/linux
     ${CMAKE_CURRENT_SOURCE_DIR}/src/windows10
@@ -292,6 +299,9 @@ endif()
 synsight_add_unit_test(test_iphlp_parse_tcp)
 synsight_add_unit_test(test_iphlp_parse_udp)
 synsight_add_unit_test(test_iphlp_parse_helpers)
+# windows-v1 slice 4: platform-independent CLI address formatter (design.md
+# Decision 6); no POSIX headers, so it runs on both hosts.
+synsight_add_unit_test(test_cli_format_address)
 if(NOT WIN32)
   # <sys/stat.h>, <unistd.h>: fixture /proc tree with symlinks and ::getpid().
   synsight_add_unit_test(test_proc_walk)
@@ -325,8 +335,9 @@ endif()
 # (ADR-0005) and joins the capability-tagged suite (task 6.2): disabled in
 # the default configuration, enabled with the `privileged` label when
 # SYNSIGHT_PRIVILEGED_TESTS is ON.
-# Linux-only: bash + the synsight-cli target, which is gated out on Windows
-# until the CLI split lands (slice 4).
+# Linux-only: the test scripts are bash with jq/python3 and assert the Linux
+# probe/snapshot surfaces; the Windows CLI smoke steps live in the windows CI
+# job (.github/workflows/ci.yml).
 if(NOT WIN32)
   add_test(NAME cli.hermetic
     COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_cli.sh
@@ -394,10 +405,8 @@ install(FILES ${SYNSIGHT_PUBLIC_HEADERS}
 install(TARGETS synsight
   ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
 
-if(NOT WIN32)
-  install(TARGETS synsight-cli
-    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-endif()
+install(TARGETS synsight-cli
+  RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 
 install(FILES
   "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"

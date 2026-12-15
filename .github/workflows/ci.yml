@@ -61,16 +61,20 @@ jobs:
       - name: Run scripts/verify.sh
         run: scripts/verify.sh
 
-  # Windows MSVC build + hermetic test suite (windows-v1 tasks 3.1-3.3,
-  # design.md Decision 7). Scope, stated honestly: configure + build + ctest
-  # only. It does NOT run clang-tidy (verify.sh's Linux naming gate), openspec
-  # validate, or the secret scan. What it proves: the platform-free core and
-  # the pure IP Helper parsers compile under MSVC and pass the hermetic tests.
-  # What it cannot prove: live Win32 API behaviour (IP Helper tables, token
-  # elevation, process path resolution) — that is task 4.3's human-bridge
-  # verification on the owner's Windows machines. The CLI target, the Linux
+  # Windows MSVC build + hermetic test suite + CLI smoke (windows-v1 tasks
+  # 3.1-3.3 and 4.1, design.md Decisions 6-7). Scope, stated honestly:
+  # configure + build + ctest + the CLI smoke steps below. It does NOT run
+  # clang-tidy (verify.sh's Linux naming gate), openspec validate, or the
+  # secret scan. What it proves: the platform-free core, the pure IP Helper
+  # parsers and the CLI compile under MSVC, the hermetic tests pass, and the
+  # CLI's Windows command contract holds (check truth, snapshot JSONL shape,
+  # monitor/sync exit 3). What it cannot prove: live Win32 API behaviour (IP
+  # Helper tables, token elevation, process path resolution) — that is task
+  # 4.3's human-bridge verification on the owner's Windows machines. The Linux
   # backend/BPF pipeline and the Linux-only test TUs are gated out under
   # NOT WIN32 in CMakeLists.txt (the parity gap is reported separately).
+  # The CLI smoke steps execute only in this post-push windows job; the host
+  # that added them had no Windows/MSVC toolchain and could not run them.
   # The toolchain is MSVC, loaded via ilammy/msvc-dev-cmd (version-independent:
   # the job names no Visual Studio generation, so it survives future
   # runner-image VS bumps) with the Ninja single-config generator, hence no
@@ -95,3 +99,63 @@ jobs:
 
       - name: Test (hermetic suite)
         run: ctest --test-dir build --output-on-failure
+
+      # CLI smoke steps (windows-v1 task 4.1, cli delta spec, design.md
+      # Decision 6). They execute only in this post-push windows job; the
+      # authoring host had no Windows/MSVC toolchain to run them locally.
+      # The binary is build\synsight-cli.exe (Ninja single-config).
+
+      - name: CLI smoke: check --json
+        shell: pwsh
+        run: |
+          $lines = @(& .\build\synsight-cli.exe check --json)
+          if ($LASTEXITCODE -ne 0) { throw "check --json exited $LASTEXITCODE" }
+          $records = @($lines | ForEach-Object { $_ | ConvertFrom-Json })
+          $snapshot = @($records | Where-Object { $_.type -eq 'check' -and $_.subsystem -eq 'snapshot' })
+          $stream = @($records | Where-Object { $_.type -eq 'check' -and $_.subsystem -eq 'stream' })
+          if ($snapshot.Count -ne 1 -or $snapshot[0].supported -ne $true) {
+            throw "check --json: expected one snapshot check record with supported=true; got: $($lines -join ' | ')"
+          }
+          if ($stream.Count -ne 1 -or $stream[0].supported -ne $false -or $stream[0].reason -ne 'InsufficientPrivileges') {
+            throw "check --json: expected one stream check record with supported=false and reason=InsufficientPrivileges; got: $($lines -join ' | ')"
+          }
+
+      - name: CLI smoke: snapshot --json
+        shell: pwsh
+        run: |
+          $lines = @(& .\build\synsight-cli.exe snapshot --json)
+          if ($LASTEXITCODE -ne 0) { throw "snapshot --json exited $LASTEXITCODE" }
+          foreach ($line in $lines) {
+            $record = $line | ConvertFrom-Json
+            if ($record -isnot [pscustomobject] -or $record.type -ne 'snapshot') {
+              throw "snapshot --json: line is not a snapshot JSON object: $line"
+            }
+          }
+
+      - name: CLI smoke: monitor refused (exit 3)
+        shell: pwsh
+        run: |
+          $stderrPath = Join-Path $env:RUNNER_TEMP 'synsight-monitor-stderr.txt'
+          $stdout = @(& .\build\synsight-cli.exe monitor --duration 1 2>$stderrPath)
+          if ($LASTEXITCODE -ne 3) { throw "monitor: expected exit 3, got $LASTEXITCODE" }
+          $stderr = [string](Get-Content -Raw -ErrorAction SilentlyContinue $stderrPath)
+          if ($stderr -notmatch 'stream') {
+            throw "monitor: stderr does not name the stream absence: $stderr"
+          }
+          if ($stdout.Count -ne 0) {
+            throw "monitor: refused command must keep stdout empty; got: $($stdout -join ' | ')"
+          }
+
+      - name: CLI smoke: sync refused (exit 3)
+        shell: pwsh
+        run: |
+          $stderrPath = Join-Path $env:RUNNER_TEMP 'synsight-sync-stderr.txt'
+          $stdout = @(& .\build\synsight-cli.exe sync --window 1 2>$stderrPath)
+          if ($LASTEXITCODE -ne 3) { throw "sync: expected exit 3, got $LASTEXITCODE" }
+          $stderr = [string](Get-Content -Raw -ErrorAction SilentlyContinue $stderrPath)
+          if ($stderr -notmatch 'stream') {
+            throw "sync: stderr does not name the stream absence: $stderr"
+          }
+          if ($stdout.Count -ne 0) {
+            throw "sync: refused command must keep stdout empty; got: $($stdout -join ' | ')"
+          }
