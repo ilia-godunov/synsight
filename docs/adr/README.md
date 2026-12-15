@@ -8,7 +8,7 @@ successor, and its status says so.
 | --- | --- | --- |
 | [0001](0001-record-decisions-as-adrs.md) | Record cross-cutting decisions as ADRs | accepted |
 | [0002](0002-licensing.md) | Apache-2.0 for user space, GPL-2.0-only for BPF programs | accepted |
-| [0003](0003-clock-model.md) | One clock domain: BOOTTIME, 10 ms normalisation, wall anchor | accepted |
+| [0003](0003-clock-model.md) | One clock domain: BOOTTIME, 10 ms normalisation, wall anchor | superseded by 0019 |
 | [0004](0004-stop-contract.md) | `stop()` is asynchronous, with a synchronous helper | accepted |
 | [0005](0005-privileges-via-caps.md) | Privileges via file capabilities applied by a script | accepted |
 | [0006](0006-nfr-as-baseline.md) | NFRs are a measurement protocol, not acceptance gates | superseded by 0016 |
@@ -17,12 +17,14 @@ successor, and its status says so.
 | [0009](0009-netns-identity.md) | Network namespace identity is two fields, not one | accepted |
 | [0010](0010-snapshot-without-ebpf.md) | The snapshot path uses no eBPF | accepted |
 | [0011](0011-document-layers.md) | Three document layers, and what belongs in each | accepted |
-| [0012](0012-windows-backend-deferred.md) | Windows backend deferred; no build targets | accepted |
+| [0012](0012-windows-backend-deferred.md) | Windows backend deferred; no build targets | superseded by 0018 |
 | [0013](0013-core-and-btf.md) | CO-RE: build once, BTF is the contract | accepted |
 | [0014](0014-cpp-coding-standard.md) | C++ style: vendored Core Guidelines skill, repository decisions win | superseded by 0017 |
 | [0015](0015-observability.md) | Observability: injected diagnostics sink, structured records, bounded tail | accepted |
 | [0016](0016-kernel-boundary-loss-tail.md) | Kernel-boundary loss: counted when reported, reconciled when not | accepted |
 | [0017](0017-cpp-style-skill-removed.md) | C++ style: vendored skill removed; AGENTS.md and .clang-tidy carry the standard | accepted |
+| [0018](0018-windows10-backend.md) | Windows support reopened: the Windows 10 snapshot backend via IP Helper | accepted |
+| [0019](0019-windows-clock-source.md) | Windows clock source: `QueryInterruptTime` as the monotonic base, not QPC | accepted |
 
 ## Corrections to the source documents
 

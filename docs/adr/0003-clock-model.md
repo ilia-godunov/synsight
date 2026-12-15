@@ -1,6 +1,6 @@
 # ADR-0003 — One clock domain: BOOTTIME, with a 10 ms normalisation and a wall anchor
 
-- **Status:** accepted
+- **Status:** superseded by 0019
 - **Date:** 2026-12-14
 - **Deciders:** Ilia Godunov (owner), Hermes (orchestrator)
 - **Related:** ADR-0002 (GPL-only helper), ADR-0006 (NFR as baseline)

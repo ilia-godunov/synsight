@@ -1,6 +1,6 @@
 # ADR-0012 — Windows backend deferred; no build targets
 
-- **Status:** accepted
+- **Status:** superseded by 0018
 - **Date:** 2026-12-14
 - **Deciders:** Ilia Godunov (owner), Hermes (orchestrator)
 - **Related:** ADR-0007 (Linux first)
