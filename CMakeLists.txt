@@ -94,10 +94,11 @@ target_compile_definitions(synsight PRIVATE
 find_package(Threads REQUIRED)
 target_link_libraries(synsight PUBLIC Threads::Threads)
 
-# The Windows backend links the IP Helper API (design.md Decision 7): a
-# Windows system library, no third-party dependency.
+# The Windows backend links the IP Helper API (design.md Decision 7) and
+# mincore (QueryInterruptTime, clock_win32.cpp): Windows system libraries, no
+# third-party dependency.
 if(WIN32)
-  target_link_libraries(synsight PRIVATE iphlpapi)
+  target_link_libraries(synsight PRIVATE iphlpapi mincore)
 endif()
 
 # Everything below is Linux-only (design.md Decision 7): libbpf, clang-18,
