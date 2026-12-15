@@ -82,8 +82,8 @@ The delegation conditions are unresolved: the owner asked what makes delegation
 mandatory, and the three candidate rules (lead = coordinator only / lead does
 the work on pro, lite is persona-only / re-scope so CLI-with-contract is
 `implementer` not `implementer-lite`) each imply a different cost model and a
-different lead brief. None was chosen. Status: **open — no rule decided; left
-as-is by the owner.** The measurable consequence for the forecast is that
+different lead brief. The owner chose **"lead = coordinator only"** at the
+2026-12-15 retro. Status: **resolved.** The measurable consequence for the forecast is that
 implementer-lite work is being billed on the pro lane, not flash.
 
 The whole-project dollar figure, from the DeepSeek Platform portal (the
@@ -96,7 +96,7 @@ dollars: flash materialised almost exclusively as the `qa` subagent (plus one
 `release`); implementation work ran on pro, because the lead did the
 `implementer-lite` volume itself instead of delegating it to the flash lane.
 The owner flagged this as the concern that matters ("99% of the work was done
-by Pro"). Status stays open; the dollar magnitude is in
+by Pro"). Status: **resolved.** The dollar magnitude is in
 `docs/economics/usage_actuals.md`, the shape here.
 
 The exact subagent invocation count, from every Claude Code transcript's
@@ -106,6 +106,12 @@ as the paragraph above, now precise: `qa` dominates as designed; the three
 one-shot gates (architect/reviewer/release) each fired once; `implementer` ran
 four times (the core/backend slices); and `implementer-lite` ran once — the
 whole CLI/test/bench/docs volume went through the lead's pro lane instead.
+
+Resolution (2026-12-15): the owner chose **"lead = coordinator only"** — the
+run lead writes no implementation; every slice is delegated to its owning role
+(`implementer` pro, `implementer-lite` flash), which removes the "implement it
+directly" escape that routed lite work to the pro lane. The rule is in
+`AGENTS.md` (Roles + Rules) and `docs/process.md`.
 
 ### 2026-12-14 — The vendored C++ style skill never actually loaded
 
@@ -180,9 +186,17 @@ Candidates for a future mechanism, left undecided at the owner's direction:
 - a per-run "state the split" line the orchestrator posts before launching
   (run lead / @qa / orchestrator), so the owner can correct it cheaply.
 
-Status: **open — no mechanism decided; recorded for retro.** The recurring cost
-is the owner's attention: the same correction, re-derived in conversation,
-instead of caught by a standing rule. Lesson: a rule that exists only in prose
-and is applied only "when remembered" is the same documentation-theatre defect
-as the skill and clang-tidy — it needs a mechanism that fires before the
-mistake, not after.
+Status: **resolved (2026-12-15).** The owner chose A + B: the **pre-launch
+split** (before — the orchestrator states the run lead, roles-with-lanes, who
+commits, who pushes, before a run spends tokens) and the **two-hands commit
+hook** (after — `.githooks/pre-commit` refuses a commit staging orchestrator
+artifacts `SPEC.md`/`openspec/`/`docs/adr/`/`docs/history/` together with
+role-owned files, `--no-verify` with a stated reason as the escape). Candidate C
+("state the split") was rejected as a separate mechanism and folded into the
+pre-launch split. The hook is mechanical and fires at commit time; the split
+catches the non-file slips (a misstated figure, a re-checked state) that no
+hook can see. The recurring cost is the owner's attention: the same correction,
+re-derived in conversation, instead of caught by a standing rule. Lesson: a
+rule that exists only in prose and is applied only "when remembered" is the
+same documentation-theatre defect as the skill and clang-tidy — it needs a
+mechanism that fires before the mistake, not after.
