@@ -41,7 +41,7 @@ class Windows10Backend final : public synsight::detail::PlatformBackend {
   // No stream exists on Windows (Decision 6); nothing to close.
   void stop_stream() override;
 
-  // Observability wiring (design.md Decision 12): the monitor's diagnostics
+  // Observability wiring (ADR-0015): the monitor's diagnostics
   // context, so the "windows10" module trace points reach the same ring and
   // sink as the core's.
   void set_diagnostics_context(

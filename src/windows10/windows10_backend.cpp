@@ -94,7 +94,7 @@ ResolvedProcess resolve_process(std::int32_t pid) {
 // connection shape (design.md Decision 2). The netns identity stays at the
 // struct's zero defaults — netns_inode 0, netns_cookie 0, is_container false
 // (ADR-0009: no network namespaces on Windows); cgroup_id stays 0 (reserved,
-// SPEC §5) and is_external false (the core classifies, Decision 9).
+// SPEC §5) and is_external false (the core classifies).
 ConnectionInfo to_connection_info(const IphlpTableRow& row,
                                   const ResolvedProcess& resolved) {
   ConnectionInfo info;
