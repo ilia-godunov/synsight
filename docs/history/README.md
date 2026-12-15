@@ -58,6 +58,22 @@ All dates 2026-12-14. Commits are the durable trace; this is the readable shape.
     (ADR-0017 supersedes ADR-0014 — it never actually loaded, audited from the
     transcripts) and `.clang-tidy` wired into `verify.sh` so the naming rules
     are enforced by the gate, not just described in prose.
+12. **Releases v0.1.1 / v0.1.2** — pre-releases: the tracepoint-check fix and
+    clang-tidy gate (v0.1.1), then `exe=` full path in human output (v0.1.2).
+13. **Docs surface** — `docs/quickstart.md` (download + discovery + monitoring
+    walkthrough), Hermes named in README, economics/history/process made
+    clickable from the front page, the status badge → "initial testing passed".
+14. **Economics reconciled** — `docs/economics/usage_forecast.md` +
+    `usage_actuals.md` (renamed from dated names); actuals taken from the
+    DeepSeek Platform portal ($18.52 across Dec 14–15), which superseded the
+    ~8×-inflated local `modelUsage` estimate.
+15. **GitHub Actions CI** (`.github/workflows/ci.yml`, `7469c58`) — push and
+    pull_request to `main` run `scripts/verify.sh` on `ubuntu-24.04`: build +
+    clang-tidy naming gate + bpf smoke + hermetic ctest + openspec. The
+    capability-gated e2e suite is excluded by design (ADR-0005 — runners can't
+    grant file capabilities). First run green in ~1m48s. No trigger
+    duplication: `push` is scoped to `branches:[main]`, `pull_request` is the
+    separate PR gate.
 
 ## Where the live documents are
 
