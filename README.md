@@ -30,8 +30,9 @@ sequence of scoped agent runs built it.
 - `SPEC.md` — the product agreement with the project owner.
 - `openspec/` — capability specs, changes and task files.
 - `docs/adr/` — decisions that outlive a single change.
-- `docs/economics/` — the token and time forecast, and its corrections.
-- `docs/history/` — how the project was set up and how the process works.
+- [`docs/economics/`](docs/economics/2026-12-14-forecast.md) — the token and time forecast, and its corrections.
+- [`docs/history/`](docs/history/README.md) — how the project was set up, the timeline, and the process lessons.
+- [`docs/process.md`](docs/process.md) — how Hermes and Claude Code split the work.
 - `AGENTS.md` — the contract every agent session reads first.
 
 Discovery and notification have different privilege models by design: the snapshot
