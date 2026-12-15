@@ -34,10 +34,11 @@ Two mechanisms keep the role boundary, decided at the 2026-12-15 retro:
   tokens: the run lead, the roles to be delegated with their lanes, who owns
   the checkpoint commit, and who pushes.
 - **Two-hands commit hook (after).** `.githooks/pre-commit` refuses a commit
-  that stages orchestrator artifacts (`SPEC.md`, `openspec/`, `docs/adr/`,
+  that stages orchestrator artifacts (`SPEC.md`, `openspec/specs/`, `docs/adr/`,
   `docs/history/`) together with role-owned files — the two hands are
-  mechanically separated. A commit that genuinely spans the boundary uses
-  `--no-verify` with the reason in the message.
+  mechanically separated. `openspec/changes/` is the role side, so a checkpoint
+  commit can stage code with its `tasks.md` ticks. A commit that genuinely spans
+  the boundary uses `--no-verify` with the reason in the message.
 
 The file-only hook cannot catch non-file slips (a misstated release figure, a
 re-checked state); the pre-launch split is what catches those, cheaply, before

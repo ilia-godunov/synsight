@@ -108,10 +108,11 @@ designs and writes the change cannot be the one that reviews it.
   the checkpoint commit, and who pushes. A mis-assignment must be visible
   here, not caught after the fact (decided at the 2026-12-15 retro).
 - Commits never mix the two hands: the orchestrator's artifacts (`SPEC.md`,
-  `openspec/`, `docs/adr/`, `docs/history/`) and role-owned files (everything
-  else) land in separate commits. `.githooks/pre-commit` enforces this
-  mechanically; a commit that genuinely spans the boundary is made with
-  `--no-verify` and the message says why.
+  `openspec/specs/`, `docs/adr/`, `docs/history/`) and role-owned files
+  (everything else, including `openspec/changes/` — a checkpoint commit stages
+  code with its `tasks.md` ticks) land in separate commits. `.githooks/pre-commit`
+  enforces this mechanically; a commit that genuinely spans the boundary is made
+  with `--no-verify` and the message says why.
 
 ## Run-lead report
 

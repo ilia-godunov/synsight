@@ -2,10 +2,12 @@
 # .githooks/pre-commit — refuse a commit that mixes the orchestrator's
 # artifacts with role-owned files (the "two hands" rule, AGENTS.md).
 #
-# The orchestrator owns SPEC.md, openspec/, docs/adr/ and docs/history/.
-# A commit may touch those, or it may touch everything else — but never
-# both in one commit. This mechanically separates the two hands so a
-# mis-assignment cannot be carried past the commit point.
+# The orchestrator's side is SPEC.md, openspec/specs/, docs/adr/ and
+# docs/history/. Everything else — code, tests, build files, product docs,
+# and openspec/changes/ (the change's working artifacts: proposal, delta
+# specs, design.md, tasks.md) — is the role side, so a checkpoint commit
+# can stage code together with its tasks.md ticks. A commit may touch one
+# side or the other, never both.
 #
 # A commit that genuinely spans the boundary (a spec correction that
 # AGENTS.md says rides in the same change, for example) is made with
@@ -21,7 +23,7 @@ cd "$ROOT" || exit 1
 
 is_orchestrator() {
     case "$1" in
-        SPEC.md|openspec/*|docs/adr/*|docs/history/*) return 0 ;;
+        SPEC.md|openspec/specs/*|docs/adr/*|docs/history/*) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -41,7 +43,7 @@ EOF
 
 if [ -n "$orchestrator_files" ] && [ -n "$other_files" ]; then
     printf 'pre-commit: blocked — this commit mixes the two hands.\n' >&2
-    printf '  Orchestrator artifacts (SPEC.md, openspec/, docs/adr/, docs/history/):\n' >&2
+    printf '  Orchestrator artifacts (SPEC.md, openspec/specs/, docs/adr/, docs/history/):\n' >&2
     printf '    %b' "$orchestrator_files" >&2
     printf '  Role-owned files (everything else):\n' >&2
     printf '    %b' "$other_files" >&2
