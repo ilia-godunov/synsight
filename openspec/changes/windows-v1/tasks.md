@@ -106,8 +106,15 @@ changes it. The table dies with the archive.
   flags, link `iphlpapi`. Verify: `windows-latest` configure + build.
 - [ ] 3.2 GitHub Actions `windows` job: `windows-latest`, MSVC, build + `ctest`
   (hermetic parser tests + fake-backend core tests). Verify: job green.
-- [ ] 3.3 Parity: the Windows job runs the same hermetic suite as Linux CI with
-  no new exclusions. Verify: job green with the full hermetic list.
+- [ ] 3.3 Parity: the Windows job runs the full platform-independent hermetic
+  suite (core + parsers). The Linux-backend test TUs (`test_netlink_diag_parser`,
+  `test_proc_walk`, `test_stream_attribution`, `test_stream_event_decode`, the
+  POSIX-socket / `getpid` / `getrusage` tests, `cli.*`) are gated out under
+  `NOT WIN32` because they include Linux headers or exercise the Linux backend
+  — there is no Windows analogue to run. The ~2 core tests among them that use
+  non-portable primitives (`getpid`, `getrusage`, POSIX sockets) are a small
+  later port, out of windows-v1 scope (owner variant A, 2026-12-15). Verify:
+  the `windows` job green over the platform-independent set.
 
 ## 4. CLI, docs, live
 
