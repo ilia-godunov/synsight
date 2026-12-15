@@ -148,11 +148,29 @@ changes it. The table dies with the archive.
   gained the smoke steps (`check --json` exit 0 snapshot-supported +
   stream-unsupported; `snapshot --json` exit 0 with valid JSONL; `monitor
   --duration 1` and `sync --window 1` exit 3, stdout empty, stderr naming the
-  stream absence). HONEST CAVEAT: the smoke steps are written here but execute
-  ONLY in the post-push `windows` job — this host has no MSVC, so the MSVC
-  compile of the CLI and the Windows command contract remain UNVERIFIED until
-  that job runs; the Linux half of 4.1's verification (unchanged Linux output)
-  is green.
+  stream absence). Verified by CI run 49596235009 (`CI`, push, headSha
+  c66d044091d127469913040c7fa64ca4c2f4d01b, conclusion `success`): the
+  Windows job `Windows build + hermetic tests (MSVC)` (ID 152726896103) was
+  green in 45s with all steps passed, including the four CLI smoke steps —
+  `CLI smoke: check --json`, `CLI smoke: snapshot --json`, `CLI smoke:
+  monitor refused (exit 3)`, `CLI smoke: sync refused (exit 3)` — each
+  `"conclusion":"success"`. Step assertions (`.github/workflows/ci.yml`):
+  `check --json` exits 0 with exactly one record of
+  `type=="check"`, `subsystem=="snapshot"`, `supported==true` and one of
+  `subsystem=="stream"`, `supported==false`,
+  `reason=="InsufficientPrivileges"`, every line valid JSON;
+  `snapshot --json` exits 0 with every line a JSON object of
+  `type=="snapshot"`; `monitor --duration 1` and `sync --window 1` exit 3,
+  stderr matches `stream`, stdout empty. The Windows job's
+  `Test (hermetic suite)` step runs 18/18 tests passed (including
+  `unit.test_cli_format_address`, up from the 17 recorded in slice 3). The
+  Linux job `Hermetic green gate (scripts/verify.sh)` (ID 152726896941) was
+  green in 1m52s. Local re-verification this run: `scripts/verify.sh` exit
+  0 — `100% tests passed, 0 tests failed out of 27` (29 registered, 2
+  disabled by design), openspec validate `Totals: 9 passed, 0 failed (9
+  items)`, final line `verify.sh: green`. The caveat is closed: the MSVC
+  compile of the CLI and the Windows command contract are now verified by
+  run 49596235009, not just written.
 - [x] 4.2 Docs: `docs/building.md` Windows toolchain section; README
   platform-support note. Verify: rendered, correct.
   — Evidence: `docs/building.md` retitled to cover both platforms — sections

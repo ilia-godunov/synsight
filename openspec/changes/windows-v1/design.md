@@ -12,15 +12,16 @@ platform-free core, and ADR-0018 records the reopen.
 This change is the first half of that port: the point-in-time snapshot backend
 on Windows 10, via the IP Helper API. The event stream (ETW) is a separate
 change (`windows-v2`) and is out of scope; the Windows stream surface in this
-change is the agreed absence convention (Decision 6). Every scope decision is
+change is the agreed absence convention at both the library and the CLI
+surface (Decision 6). Every scope decision is
 locked in proposal.md and owner-confirmed (2026-12-15); this document records
 how the change is built, not a re-debate of its scope.
 
 Current tree state: the core engine, the Linux backend (`src/linux/`) and the
 hermetic fake-backend suite exist and are green; `src/windows10/` is empty.
 Everything described here is greenfield within that directory plus three
-surgical touches: the dispatch point, the CLI's probe split, and the
-relocation of two core platform primitives (Decision 5).
+surgical touches: the dispatch point, the CLI's probe split and monitor/sync
+refusal, and the relocation of two core platform primitives (Decision 5).
 
 Constraints that shape the approach (established in the ADRs, referenced
 throughout and not re-argued here):
@@ -314,13 +315,23 @@ rejected).
   backend on Windows CI and on Linux CI (proposal: the seam is exercised by
   the fake, ADR-0007).
 - **The stream surface is the agreed absence convention** (proposal Open
-  Questions, owner-confirmed 2026-12-15): `start_stream()` on Windows
+  Questions, owner-confirmed 2026-12-15), stated at the two layers it
+  actually occupies. At the library layer, `start_stream()` on Windows
   returns `ErrorCode::InsufficientPrivileges` — the existing convention for
   "no stream path on this host", the same code the Linux backend returns
   before a capability check passes. No new `ErrorCode` is added; a new
   `ErrorCode::Unsupported` is introduced only if a later platform genuinely
   has no stream at all, and windows-v2 replaces the stub with the real ETW
-  stream. The public API is untouched.
+  stream. The public API is untouched. At the CLI layer, `run_monitor()` /
+  `run_sync()` refuse the command up front under `_WIN32`, before a
+  `Monitor` is constructed or a trace file is touched: exit code 3
+  (`exit_unsupported`) with a stderr diagnostic naming the stream absence
+  ("the event stream does not exist on Windows (windows-v2)"). The refusal
+  is a preprocessor branch in `src/cli.cpp`, so the backend's
+  `start_stream()` path is never reached through the CLI on Windows — a
+  non-CLI embedding sees the library convention, the CLI sees the command
+  refusal (the `cli` delta spec's "Windows monitor and sync are refused"
+  scenario).
 - **The CLI's `check`/`snapshot` truth** (proposal: "report truthfully"):
   the probe needs Win32 APIs (`OpenProcessToken` + `TokenElevation`, IP
   Helper availability), so the probe logic lives in `src/windows10/`
@@ -350,8 +361,9 @@ implementer does not invent the counterpart mid-run:
   the existing `windows10::probe_windows10()` (built in slice 2, task 2.2).
 - The SIGINT handling (`handle_sigint` / `install_sigint_handler` /
   `sigint_received`) is used by monitor/sync only — those commands refuse on
-  Windows (the `cli` delta spec), so the signal code may stay Linux-guarded;
-  `main` must still compile cleanly under MSVC.
+  Windows (exit 3, before any session — Decision 6, the `cli` delta spec),
+  so the signal code may stay Linux-guarded; `main` must still compile
+  cleanly under MSVC.
 - The record writers, `JsonWriter`, `OutputSink`, the name tables, the
   sync/verdict helpers and the snapshot path are platform-independent and
   must compile as-is under MSVC with no Linux headers.
@@ -454,16 +466,16 @@ would be an unverified claim about the core).
 ## Migration Plan
 
 Not applicable in the usual sense — `src/windows10/` is greenfield and no
-existing behaviour migrates. The two deliberate touches to existing surfaces
-are recorded as such:
+existing behaviour migrates. The deliberate touches to existing surfaces are
+recorded as such:
 
 - `src/core/platform_backend.cpp` gains one conditional (Decision 6); the
   Linux branch is byte-identical.
 - `src/core/clock.cpp` / `diagnostics_trace.hpp` relocate two one-liners and
   the clock definitions split per platform at link time (Decision 5);
   Linux behaviour is identical, verified by the unchanged hermetic suite.
-- `src/cli.cpp` gains the platform probe split (Decision 6); the Linux
-  branch is unchanged.
+- `src/cli.cpp` gains the platform probe split and the `_WIN32` monitor/sync
+  command refusal (Decision 6); the Linux branch is unchanged.
 - ADR-0012 is superseded by ADR-0018 (the only permitted edit: the status
   line); the reopen trigger it stated is the reason this change exists.
 

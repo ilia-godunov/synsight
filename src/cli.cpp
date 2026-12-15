@@ -14,9 +14,12 @@
 //
 // Output contract: machine data on stdout, diagnostics on stderr. JSONL
 // mirrors the record structs field-for-field and carries ts_ns, the derived
-// wall_ts_ns and the clock anchor (ADR-0003). Exit codes: 0 success
-// (including a degraded PartialCapability start, reported on stderr),
-// 1 operational failure, 2 usage error, 3 unsupported host or privileges.
+// wall_ts_ns and the clock anchor (ADR-0003). Exit codes: 0 success (on
+// Linux including a degraded PartialCapability start, reported on stderr),
+// 1 operational failure (including a stream start failure), 2 usage error,
+// 3 unsupported host or privileges (on Linux InsufficientPrivileges or
+// BtfNotAvailable; on Windows monitor/sync refused before a session because
+// the event stream is windows-v2).
 
 #include "synsight/synsight.hpp"
 
@@ -1654,13 +1657,15 @@ snapshot records have no timestamps and no header. The trace dump (Decision
 by DiagnosticsRecord entries; scripts/trace-humanize.py consumes it.
 
 exit codes:
-  0  success, including a degraded start (PartialCapability), which is
-     reported on stderr
-  1  operational failure (snapshot error, stop timeout, sync disagreement,
-     trace-file I/O error)
+  0  success; on Linux a degraded start (PartialCapability) is also 0 and
+     is reported on stderr
+  1  operational failure (snapshot error, stream start failure; on Linux
+     also stop timeout, sync disagreement, trace-file I/O error)
   2  usage error (unknown command, option or value)
-  3  unsupported host or privileges: monitor/sync refused with
-     InsufficientPrivileges or BtfNotAvailable
+  3  unsupported host or privileges: on Linux monitor/sync refused with
+     InsufficientPrivileges or BtfNotAvailable; on Windows monitor/sync
+     refused before a session starts — the event stream does not exist
+     (windows-v2) — with a stderr diagnostic naming the stream absence
 )";
 }
 
