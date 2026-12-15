@@ -210,7 +210,16 @@ void BpfStreamSource::close() {
   }
   const std::uint64_t one = 1;
   if (eventfd_ >= 0) {
-    ::write(eventfd_, &one, sizeof(one));  // wake a blocked next() promptly
+    const ssize_t written = ::write(eventfd_, &one, sizeof(one));  // wake a blocked next() promptly
+    if (written < 0) {
+      // Not fatal: next() exits on its own via the epoll timeout plus the
+      // closed_ flag, so a failed wake costs shutdown latency, not a hang.
+      SYNSIGHT_TRACE(diagnostics_, DiagnosticsSeverity::Warn, "linux",
+                     "BpfStreamSource::close",
+                     std::string("wake_eventfd_write failed: errno=") +
+                         std::to_string(errno) + "; shutdown may be delayed up to " +
+                         std::to_string(reap_interval_ms) + " ms");
+    }
   }
 }
 

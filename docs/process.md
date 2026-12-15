@@ -17,12 +17,31 @@ to do it — but that is the exception, not the role.
 **Claude Code — the development agent.** All project-owned files (code, specs,
 docs, `.claude/`, `CLAUDE.md`, `AGENTS.md`) are modified by invoking Claude Code,
 never by hand. It runs in one-shot `claude -p` sessions, one per slice or gate;
-the coordinating session inside such a run is the **run lead**, which delegates
-work to the project's role agents as subagents.
+the coordinating session inside such a run is the **run lead**, which reads the
+specification, slices the work, and delegates every implementation slice to the
+project's role agents as subagents — it writes no code, tests, CLI plumbing,
+build glue, product docs or mechanical edits itself.
 
 The boundary is by *action type*, not just file membership: diagnosing a failure
 is orchestrator work (read-only), but the moment the next step is an edit to
 project code or a build/release mechanic, it belongs to a run.
+
+## Guardrails
+
+Two mechanisms keep the role boundary, decided at the 2026-12-15 retro:
+
+- **Pre-launch split (before).** The orchestrator states, before a run spends
+  tokens: the run lead, the roles to be delegated with their lanes, who owns
+  the checkpoint commit, and who pushes.
+- **Two-hands commit hook (after).** `.githooks/pre-commit` refuses a commit
+  that stages orchestrator artifacts (`SPEC.md`, `openspec/`, `docs/adr/`,
+  `docs/history/`) together with role-owned files — the two hands are
+  mechanically separated. A commit that genuinely spans the boundary uses
+  `--no-verify` with the reason in the message.
+
+The file-only hook cannot catch non-file slips (a misstated release figure, a
+re-checked state); the pre-launch split is what catches those, cheaply, before
+the run starts.
 
 ## Roles and model lanes
 
@@ -44,10 +63,12 @@ role runs as a **subagent**; a top-level `claude -p "@role"` inherits the sessio
 model instead. `qa` and `reviewer` are delegated by the run lead, never launched
 by the orchestrator as a top-level run.
 
-> **Open question:** how the `implementer-lite` (flash) lane is actually invoked
-> is unresolved — across `poc-v1` it materialised as a subagent once, and its
-> work was otherwise done by the run lead on pro. Recorded in
-> `docs/history/lessons-learned.md`; to be settled at retro.
+The run lead is a **coordinator only**: every implementation slice is delegated
+to the owning role — `implementer` (pro) for core/backend code and its tests,
+`implementer-lite` (flash) for build glue, CLI plumbing, test scaffolding,
+product docs and mechanical edits — and the lead never does the slice's work
+itself. Decided at the 2026-12-15 retro; recorded in
+`docs/history/lessons-learned.md`.
 
 ## The specification order
 

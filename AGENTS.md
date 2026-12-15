@@ -48,6 +48,14 @@ The role is derived from the artifacts touched, not from a list in a prompt. Any
 change to a tested surface means the suite runs, and running the suite while mapping
 spec scenarios to tests *is* QA.
 
+The **run lead is a coordinator only**: it does not implement. A slice that
+produces code, tests, CLI plumbing, build glue, product docs or mechanical
+edits is delegated to the owning role (`implementer` for core/backend,
+`implementer-lite` for everything else), never performed by the lead. The lead
+reads the specification, slices the work, delegates, verifies the evidence and
+makes the checkpoint commit. "Implement it directly" is a contract violation,
+not a shortcut.
+
 | Role | Model | Owns | Edit tools |
 | --- | --- | --- | --- |
 | `architect` | pro | design decisions, spec/code contradictions, ADRs | `docs/adr/`, `design.md` |
@@ -89,6 +97,20 @@ designs and writes the change cannot be the one that reviews it.
   before ticking tasks or making the checkpoint commit. The orchestrator never
   launches a role as a top-level run. A role's `model:` lane applies only when
   the role runs as a subagent, never at top-level invocation.
+- The run lead does not implement. Every implementation slice — code, tests,
+  CLI plumbing, build glue, product docs, mechanical edits — is delegated to
+  its owning role (`implementer` or `implementer-lite`); the lead coordinates,
+  verifies evidence and makes the checkpoint commit, and never does the
+  slice's work itself (decided at the 2026-12-15 retro).
+- Before launching a run, the orchestrator states the split before spending
+  tokens: the run lead, the roles to be delegated with their lanes, who owns
+  the checkpoint commit, and who pushes. A mis-assignment must be visible
+  here, not caught after the fact (decided at the 2026-12-15 retro).
+- Commits never mix the two hands: the orchestrator's artifacts (`SPEC.md`,
+  `openspec/`, `docs/adr/`, `docs/history/`) and role-owned files (everything
+  else) land in separate commits. `.githooks/pre-commit` enforces this
+  mechanically; a commit that genuinely spans the boundary is made with
+  `--no-verify` and the message says why.
 
 ## Run-lead report
 

@@ -1,0 +1,53 @@
+#!/bin/sh
+# .githooks/pre-commit — refuse a commit that mixes the orchestrator's
+# artifacts with role-owned files (the "two hands" rule, AGENTS.md).
+#
+# The orchestrator owns SPEC.md, openspec/, docs/adr/ and docs/history/.
+# A commit may touch those, or it may touch everything else — but never
+# both in one commit. This mechanically separates the two hands so a
+# mis-assignment cannot be carried past the commit point.
+#
+# A commit that genuinely spans the boundary (a spec correction that
+# AGENTS.md says rides in the same change, for example) is made with
+# `git commit --no-verify`, and the message says why.
+
+set -eu
+
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
+    printf 'pre-commit: cannot locate the repository root\n' >&2
+    exit 1
+}
+cd "$ROOT" || exit 1
+
+is_orchestrator() {
+    case "$1" in
+        SPEC.md|openspec/*|docs/adr/*|docs/history/*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+orchestrator_files=
+other_files=
+while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if is_orchestrator "$f"; then
+        orchestrator_files="${orchestrator_files}${f}\n"
+    else
+        other_files="${other_files}${f}\n"
+    fi
+done <<EOF
+$(git diff --cached --name-only --diff-filter=ACMR)
+EOF
+
+if [ -n "$orchestrator_files" ] && [ -n "$other_files" ]; then
+    printf 'pre-commit: blocked — this commit mixes the two hands.\n' >&2
+    printf '  Orchestrator artifacts (SPEC.md, openspec/, docs/adr/, docs/history/):\n' >&2
+    printf '    %b' "$orchestrator_files" >&2
+    printf '  Role-owned files (everything else):\n' >&2
+    printf '    %b' "$other_files" >&2
+    printf '  Split into two commits (AGENTS.md "two hands"). A commit that\n' >&2
+    printf '  genuinely spans the boundary: git commit --no-verify, and the\n' >&2
+    printf '  message says why.\n' >&2
+    exit 1
+fi
+exit 0

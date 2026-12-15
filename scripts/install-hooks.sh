@@ -28,3 +28,6 @@ fi
 if [ ! -x .githooks/pre-push ]; then
     printf '%s: warning: .githooks/pre-push is not executable; git will refuse to run it\n' "$ME" >&2
 fi
+if [ ! -x .githooks/pre-commit ]; then
+    printf '%s: warning: .githooks/pre-commit is not executable; git will refuse to run it\n' "$ME" >&2
+fi
