@@ -16,9 +16,9 @@ the source of truth for implementation.
 ## Why the repository looks like this
 
 This is a teaching project for agent-driven development: **Hermes** orchestrates
-and verifies, while the code is written by Claude Code under OpenSpec, and the
-human-visible rules, decision records and history are first-class artifacts
-rather than chat residue. How the two agents split the work is in
+and verifies, while the code is written by **Claude Code** under **OpenSpec**,
+and the human-visible rules, decision records and history are first-class
+artifacts rather than chat residue. How the two agents split the work is in
 [`docs/process.md`](docs/process.md).
 
 The project's meta-goal is to study and demonstrate agent-driven development

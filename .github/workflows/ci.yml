@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# CI: the hermetic green gate, exactly `scripts/verify.sh` (AGENTS.md: the
+# only definition of "green"). Runs on push and PR to main so a regression in
+# src/ or include/ cannot reach main unnoticed.
+#
+# The capability-gated e2e tests (e2e.test_stream_e2e, cli.privileged) are
+# deliberately NOT run here, by design (ADR-0005): they need file capabilities
+# (cap_bpf, cap_perfmon, ...) that GitHub-hosted runners cannot provide. They
+# are already DISABLED in the default ctest configuration that
+# scripts/verify.sh pins (SYNSIGHT_PRIVILEGED_TESTS=OFF), so ctest runs only
+# the hermetic suite. The privileged suite remains a local/manual run:
+# scripts/run-tagged-tests.sh.
+#
+# openspec is optional (docs/building.md §1): verify.sh runs `openspec
+# validate` only when openspec is installed and skips it with a notice
+# otherwise. This workflow does not install openspec, so the spec-validation
+# step is skipped here by design.
+#
+# clang-tidy is NOT optional here: verify.sh runs the naming gate
+# (readability-identifier-naming, ADR-0014/0017) only when clang-tidy is
+# installed, so the workflow installs clang-tidy-18 and the naming gate runs
+# on CI — it is NOT skipped there. CI green matches local green.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Hermetic green gate (scripts/verify.sh)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install toolchain (docs/building.md §1)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake ninja-build clang-18 clang-tidy-18 \
+            libbpf-dev libelf-dev zlib1g-dev libcap-dev libcap2-bin \
+            pkg-config linux-tools-common linux-tools-generic
+
+      - name: Run scripts/verify.sh
+        run: scripts/verify.sh

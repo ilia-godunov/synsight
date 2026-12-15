@@ -21,7 +21,7 @@ trying the project; it is only needed to exercise the live stream.
 ```sh
 sudo apt update
 sudo apt install -y \
-  build-essential cmake ninja-build clang-18 \
+  build-essential cmake ninja-build clang-18 clang-tidy-18 \
   libbpf-dev libelf-dev zlib1g-dev libcap-dev libcap2-bin \
   pkg-config linux-tools-common linux-tools-generic
 ```
@@ -33,6 +33,7 @@ What each provides (the build fails with a clear error if one is missing):
 | `build-essential` | GCC 13 / `g++` (C++20) |
 | `cmake` (≥ 3.20), `ninja-build` | the build system |
 | `clang-18` | `-target bpf` compile of `bpf/*.c` (BPF object pipeline, ADR-0013) |
+| `clang-tidy-18` | the naming gate `scripts/verify.sh` runs (`readability-identifier-naming` over `src/` + `include/`, ADR-0014/0017) |
 | `libbpf-dev` | `bpf/libbpf.h` + `libbpf.so` (stream consumer) |
 | `libelf-dev`, `zlib1g-dev` | libbpf's own link deps |
 | `libcap-dev`, `libcap2-bin` | `getcap` / `setcap` for the privileged tier |
