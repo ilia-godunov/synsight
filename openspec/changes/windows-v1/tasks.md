@@ -17,7 +17,7 @@ before pushing. Role gates are run at their listed slice.
 | Slice | Tasks | Lane | Gate after |
 | --- | --- | --- | --- |
 | 1 — parsers | 1.1–1.3 | implementer | `qa` (Linux unit tests) |
-| 2 — backend | 2.1–2.3 | implementer | — (ticked by slice 3 green) |
+| 2 — backend | 2.1–2.4 | implementer | — (ticked by slice 3 green) |
 | 3 — MSVC build + CI | 3.1–3.3 | implementer-lite | `qa` (Windows job green) |
 | 4 — CLI + docs + live | 4.1–4.3 | implementer-lite | `reviewer` (archive gate) |
 | 5 — release | 5.1 | release | — |
@@ -46,8 +46,9 @@ changes it. The table dies with the archive.
   kept canonical (family Ipv6, 0xff in bytes[10..11], v4 in bytes[12..15]),
   truncation-safe row loop.
 - [x] 1.2 UDP table decoder: `MIB_UDPTABLE_OWNER_PID` / `MIB_UDP6TABLE_OWNER_PID`,
-  connected-UDP selection by a non-zero remote endpoint (ADR-0010's rule).
-  Verify: unit test on Linux against byte fixtures (connected and unconnected).
+  bound UDP endpoints (remote projected zero — no connected-UDP distinction on
+  Windows; owner variant A, design.md Decision 1). Verify: unit test on Linux
+  against byte fixtures (v4/v6 bound rows).
   — Evidence: `unit.test_iphlp_parse_udp` green in verify.sh: v4/v6 rows,
   network-order ports, LE pid, scope-id skip, truncation safety. Contradiction
   recorded, not silently dropped: the documented `MIB_UDPROW_OWNER_PID` /
@@ -81,6 +82,15 @@ changes it. The table dies with the archive.
   under MSVC; live (slice 4).
 - [ ] 2.3 `make_backend()` dispatch under `_WIN32`. Verify: compiles under MSVC;
   the Linux build is unchanged (Linux CI stays green).
+- [ ] 2.4 Clock platform split (design.md Decision 5, ADR-0019):
+  `src/core/clock.hpp` declares `boottime_now_ns`, `realtime_now_ns`,
+  `current_pid`, `current_tid`; `src/core/clock.cpp` keeps the Linux
+  definitions (the `getpid`/`gettid` one-liners move out of
+  `diagnostics_trace.hpp` beside the clock reads — behaviour-identical);
+  `src/windows10/clock_win32.cpp` defines them via `QueryInterruptTime`,
+  `GetSystemTimePreciseAsFileTime`, `GetCurrentProcessId`,
+  `GetCurrentThreadId`. Verify: Linux `scripts/verify.sh` green unchanged —
+  the hermetic clock/diagnostics tests pass identically.
 
 ## 3. MSVC build + Windows CI
 
