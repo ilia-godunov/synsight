@@ -167,3 +167,9 @@ jobs:
           # refused CLI exits 3, so reset it or the step fails with exit 1
           # even though every assertion above passed.
           $LASTEXITCODE = 0
+
+      - name: Upload Windows CLI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: synsight-cli-windows
+          path: build/synsight-cli.exe
