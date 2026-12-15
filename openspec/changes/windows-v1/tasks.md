@@ -228,7 +228,16 @@ changes it. The table dies with the archive.
 
 ## 5. Release
 
-- [ ] 5.1 Windows release artifacts: `synsight-cli.exe` and `synsight.lib` built
+- [x] 5.1 Windows release artifacts: `synsight-cli.exe` and `synsight.lib` built
   under MSVC, packaged as `v0.2.0` (pre-release, matching the v0.1.x pattern),
   via the `release` role. Verify: artifacts uploaded, `releases/latest/download`
   pin noted (all pre-release), Linux release unchanged.
+  — Evidence: GitHub pre-release `v0.2.0` published
+  (https://github.com/ilia-godunov/synsight/releases/tag/v0.2.0, 2026-12-16),
+  assets `synsight-cli.exe` (113 664 bytes, PE32+ x64) and `synsight.lib`
+  (4 671 324 bytes, ar archive with all core+windows10 objects) — built by the
+  Windows CI job's Release configure/build (run 49671220795), version string
+  `0.2.0` verified in the exe, `.lib` contains `placeholder.cpp.obj`
+  (SYNSIGHT_VERSION). `isPrerelease: true`, so `releases/latest/download/…`
+  does not resolve (noted in the release notes and docs/quickstart.md); Linux
+  release unchanged (v0.1.2 remains the Linux binary, no re-release).
