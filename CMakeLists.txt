@@ -41,6 +41,9 @@ add_library(synsight STATIC
   src/linux/proc_walk.cpp
   src/linux/stream_attribution.cpp
   src/linux/stream_event.cpp
+  # Platform-free Windows IP Helper table decoder (design.md Decision 7):
+  # compiles unconditionally on every platform and is unit-tested on Linux CI.
+  src/windows10/iphlp_parse.cpp
 )
 target_include_directories(synsight PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -184,6 +187,7 @@ function(synsight_add_unit_test name)
   target_include_directories(${name} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core
     ${CMAKE_CURRENT_SOURCE_DIR}/src/linux
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/windows10
     ${CMAKE_CURRENT_SOURCE_DIR}/bpf  # synsight_bpf.h via stream_event.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit
   )
@@ -237,6 +241,9 @@ synsight_add_unit_test(test_monitor_slow_callback)
 synsight_add_unit_test(test_clock_anchor)
 synsight_add_unit_test(test_udp_idle_timeout)
 synsight_add_unit_test(test_netlink_diag_parser)
+synsight_add_unit_test(test_iphlp_parse_tcp)
+synsight_add_unit_test(test_iphlp_parse_udp)
+synsight_add_unit_test(test_iphlp_parse_helpers)
 synsight_add_unit_test(test_proc_walk)
 synsight_add_unit_test(test_snapshot_independent_of_session)
 synsight_add_unit_test(test_lost_counter)

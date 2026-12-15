@@ -36,17 +36,34 @@ changes it. The table dies with the archive.
 
 ## 1. Windows snapshot parsers (`src/windows10/`, `tests/unit/`)
 
-- [ ] 1.1 TCP table decoder: `MIB_TCPTABLE_OWNER_PID` / `MIB_TCP6TABLE_OWNER_PID`
+- [x] 1.1 TCP table decoder: `MIB_TCPTABLE_OWNER_PID` / `MIB_TCP6TABLE_OWNER_PID`
   → connection records (local/remote endpoint, family, TCP state, owning PID),
   IPv4/IPv6/dual-stack rows, byte order. Verify: unit test on Linux against
-  byte fixtures covering every TCP state and both families.
-- [ ] 1.2 UDP table decoder: `MIB_UDPTABLE_OWNER_PID` / `MIB_UDP6TABLE_OWNER_PID`,
+  byte fixtures covering every TCP state and both families. — Evidence:
+  `unit.test_iphlp_parse_tcp` green in verify.sh: every MIB_TCP_STATE 0–12
+  mapped (DELETE_TCB→Unknown), v4+v6 endpoints with the network-order port swap
+  (wire `12 34` → 0x1234, not 0x3412) and LE pid, IPv4-mapped `::ffff:127.0.0.1`
+  kept canonical (family Ipv6, 0xff in bytes[10..11], v4 in bytes[12..15]),
+  truncation-safe row loop.
+- [x] 1.2 UDP table decoder: `MIB_UDPTABLE_OWNER_PID` / `MIB_UDP6TABLE_OWNER_PID`,
   connected-UDP selection by a non-zero remote endpoint (ADR-0010's rule).
   Verify: unit test on Linux against byte fixtures (connected and unconnected).
-- [ ] 1.3 Path/name + error-mapping helpers: UTF-16→UTF-8 conversion, basename /
+  — Evidence: `unit.test_iphlp_parse_udp` green in verify.sh: v4/v6 rows,
+  network-order ports, LE pid, scope-id skip, truncation safety. Contradiction
+  recorded, not silently dropped: the documented `MIB_UDPROW_OWNER_PID` /
+  `MIB_UDP6ROW_OWNER_PID` layouts carry NO remote endpoint members (Microsoft
+  Learn, udpmib.h), so connected-UDP selection by a non-zero remote cannot be
+  applied at parse time — the decoder keeps every row with remote projected
+  zero (header documents it); the selection wording is reported to the
+  orchestrator for design.md/tasks.md.
+- [x] 1.3 Path/name + error-mapping helpers: UTF-16→UTF-8 conversion, basename /
   short-name extraction, Win32 error → completeness mark (`AccessDenied`,
   `process_exited`, `partial_metadata`). Verify: unit test on Linux for the pure
-  parts (conversion, basename, error mapping).
+  parts (conversion, basename, error mapping). — Evidence:
+  `unit.test_iphlp_parse_helpers` green in verify.sh: UTF-16→UTF-8 (BMP,
+  surrogate pair U+1F600, lone surrogates → U+FFFD), basename (`\` primary, `/`
+  tolerated, trailing separator, bare name), 0/5/87/other →
+  Complete/AccessDenied/ProcessExited/PartialMetadata.
 
 ## 2. Windows backend (`src/windows10/`)
 
