@@ -71,9 +71,13 @@ jobs:
   # verification on the owner's Windows machines. The CLI target, the Linux
   # backend/BPF pipeline and the Linux-only test TUs are gated out under
   # NOT WIN32 in CMakeLists.txt (the parity gap is reported separately).
-  # The Visual Studio generator is multi-config, hence --config Debug and
-  # `ctest -C Debug`; CMAKE_BUILD_TYPE and SYNSIGHT_PRIVILEGED_TESTS=OFF are
-  # pinned to match the verify job's parity settings.
+  # The toolchain is MSVC, loaded via ilammy/msvc-dev-cmd (version-independent:
+  # the job names no Visual Studio generation, so it survives future
+  # runner-image VS bumps) with the Ninja single-config generator, hence no
+  # --config or `ctest -C` flags; CMAKE_BUILD_TYPE and
+  # SYNSIGHT_PRIVILEGED_TESTS=OFF are pinned to match the verify job's parity
+  # settings. The Windows SDK floor (build 17763, ADR-0018) is the eventual
+  # SDK-target concern, not this fix.
   windows:
     name: Windows build + hermetic tests (MSVC)
     runs-on: windows-latest
@@ -81,14 +85,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Configure (MSVC, Visual Studio 17 2022, x64)
-        run: >
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
-          -DCMAKE_BUILD_TYPE=Debug
-          -DSYNSIGHT_PRIVILEGED_TESTS=OFF
+      - uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Build (Debug)
-        run: cmake --build build --config Debug
+      - name: Configure (MSVC, Ninja)
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSYNSIGHT_PRIVILEGED_TESTS=OFF
 
-      - name: Test (Debug, hermetic suite)
-        run: ctest --test-dir build -C Debug --output-on-failure
+      - name: Build
+        run: cmake --build build
+
+      - name: Test (hermetic suite)
+        run: ctest --test-dir build --output-on-failure
