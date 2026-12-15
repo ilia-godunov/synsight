@@ -1,0 +1,93 @@
+# Tasks: Windows v1
+
+Work queue for the `windows-v1` change. Each task names its verification. Lane
+assignment follows `AGENTS.md` by path: `src/windows10/` goes to the strong
+(`implementer`) lane (the platform backend carries the same implicit invariants
+as `src/linux/`); build glue, CLI plumbing, docs and mechanical edits to
+`implementer-lite`. The `openspec` delta specs are the source of truth for
+behaviour; `design.md` for structure.
+
+## Execution order (slices)
+
+Implementation proceeds in four sequential slices, each run by Claude Code as a
+scoped `claude -p` session and finished with a checkpoint commit (evidence in the
+message). The orchestrator verifies the diff and re-runs the load-bearing checks
+before pushing. Role gates are run at their listed slice.
+
+| Slice | Tasks | Lane | Gate after |
+| --- | --- | --- | --- |
+| 1 — parsers | 1.1–1.3 | implementer | `qa` (Linux unit tests) |
+| 2 — backend | 2.1–2.3 | implementer | — (ticked by slice 3 green) |
+| 3 — MSVC build + CI | 3.1–3.3 | implementer-lite | `qa` (Windows job green) |
+| 4 — CLI + docs + live | 4.1–4.3 | implementer-lite | `reviewer` (archive gate) |
+| 5 — release | 5.1 | release | — |
+
+`architect` owns `design.md` and ADR-0018 (the reopen record; ADR-0012's status
+line becomes `superseded by 0018`). `reviewer` runs one read-only pass over the
+diff before the change is archived. The live verification (task 4.3) is the
+human-bridge step: the orchestrator gives commands, the owner pastes output on
+their NAT-isolated Windows machines.
+
+### Keeping this plan accurate
+
+Same rule as `poc-v1`: the slice table is maintained only while the change is
+active, and a change to a task, lane or gate lands in the same commit that
+changes it. The table dies with the archive.
+
+## 1. Windows snapshot parsers (`src/windows10/`, `tests/unit/`)
+
+- [ ] 1.1 TCP table decoder: `MIB_TCPTABLE_OWNER_PID` / `MIB_TCP6TABLE_OWNER_PID`
+  → connection records (local/remote endpoint, family, TCP state, owning PID),
+  IPv4/IPv6/dual-stack rows, byte order. Verify: unit test on Linux against
+  byte fixtures covering every TCP state and both families.
+- [ ] 1.2 UDP table decoder: `MIB_UDPTABLE_OWNER_PID` / `MIB_UDP6TABLE_OWNER_PID`,
+  connected-UDP selection by a non-zero remote endpoint (ADR-0010's rule).
+  Verify: unit test on Linux against byte fixtures (connected and unconnected).
+- [ ] 1.3 Path/name + error-mapping helpers: UTF-16→UTF-8 conversion, basename /
+  short-name extraction, Win32 error → completeness mark (`AccessDenied`,
+  `process_exited`, `partial_metadata`). Verify: unit test on Linux for the pure
+  parts (conversion, basename, error mapping).
+
+## 2. Windows backend (`src/windows10/`)
+
+- [ ] 2.1 `Windows10Backend : PlatformBackend` — `take_snapshot()` calls
+  `GetExtendedTcpTable` / `GetExtendedUdpTable` (elevated: `*_OWNER_PID_ALL`;
+  unelevated: the own-process subset — the exact table class and elevation
+  behaviour are verified live in task 4.3, not asserted from documentation),
+  maps rows via the parsers, resolves
+  paths via `OpenProcess` + `QueryFullProcessImageNameW`, marks completeness,
+  and fills netns zeros (ADR-0009). `start_stream()`/`stop_stream()` report the
+  agreed stream-absence result (proposal Open Questions). Verify: compiles under
+  MSVC (slice 3); live behaviour (slice 4).
+- [ ] 2.2 `check` probe — elevation level (`TokenElevation`), IP Helper
+  availability, and the truth for `snapshot`/`stream` support. Verify: compiles
+  under MSVC; live (slice 4).
+- [ ] 2.3 `make_backend()` dispatch under `_WIN32`. Verify: compiles under MSVC;
+  the Linux build is unchanged (Linux CI stays green).
+
+## 3. MSVC build + Windows CI
+
+- [ ] 3.1 CMake: add `src/windows10/` to the sources under `WIN32`, MSVC warning
+  flags, link `iphlpapi`. Verify: `windows-latest` configure + build.
+- [ ] 3.2 GitHub Actions `windows` job: `windows-latest`, MSVC, build + `ctest`
+  (hermetic parser tests + fake-backend core tests). Verify: job green.
+- [ ] 3.3 Parity: the Windows job runs the same hermetic suite as Linux CI with
+  no new exclusions. Verify: job green with the full hermetic list.
+
+## 4. CLI, docs, live
+
+- [ ] 4.1 CLI `check`/`snapshot` on Windows via the probe + backend: `check`
+  reports snapshot supported / stream unsupported; `snapshot` emits records.
+  Verify: live (slice 4) and/or the Windows smoke.
+- [ ] 4.2 Docs: `docs/building.md` Windows toolchain section; README
+  platform-support note. Verify: rendered, correct.
+- [ ] 4.3 Live verification on the owner's Windows machines (human bridge):
+  unelevated own-process snapshot, elevated full set, `check` truth. Verify:
+  owner-confirmed output.
+
+## 5. Release
+
+- [ ] 5.1 Windows release artifacts: `synsight-cli.exe` and `synsight.lib` built
+  under MSVC, packaged as `v0.2.0` (pre-release, matching the v0.1.x pattern),
+  via the `release` role. Verify: artifacts uploaded, `releases/latest/download`
+  pin noted (all pre-release), Linux release unchanged.
