@@ -2,7 +2,7 @@
 
 Actual spend for the `poc-v1` change and everything that followed it (reviewer
 gate, release gates, bugfixes, the three release cuts, docs), reconciled
-against the forecast in `2026-12-14-forecast.md`.
+against the forecast in `usage_forecast.md`.
 
 ## The number
 

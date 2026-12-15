@@ -108,6 +108,6 @@ At the end of the PoC, actuals are pulled from two sources and compared per slic
   real.
 
 The reconciliation report is written to this directory as
-`YYYY-MM-DD-actuals.md`, with a table of forecast versus actual per slice and one
+`usage_actuals.md`, with a table of forecast versus actual per slice and one
 sentence per slice explaining the difference. A forecast that is never reconciled is
 decoration.

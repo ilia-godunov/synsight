@@ -97,7 +97,7 @@ dollars: flash materialised almost exclusively as the `qa` subagent (plus one
 `implementer-lite` volume itself instead of delegating it to the flash lane.
 The owner flagged this as the concern that matters ("99% of the work was done
 by Pro"). Status stays open; the dollar magnitude is in
-`docs/economics/2026-12-15-actuals.md`, the shape here.
+`docs/economics/usage_actuals.md`, the shape here.
 
 ### 2026-12-14 — The vendored C++ style skill never actually loaded
 

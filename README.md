@@ -31,7 +31,7 @@ sequence of scoped agent runs built it.
 - [`openspec/specs/`](openspec/specs/) — capability specs (the behavioural source of truth).
 - [`openspec/changes/`](openspec/changes/) — change proposals and their task files.
 - [`docs/adr/`](docs/adr/README.md) — decisions that outlive a single change.
-- [`docs/economics/`](docs/economics/2026-12-14-forecast.md) — the token and time forecast, and its corrections.
+- [`docs/economics/`](docs/economics/usage_forecast.md) — the token and time forecast, and its corrections.
 - [`docs/history/`](docs/history/README.md) — how the project was set up, the timeline, and the process lessons.
 - [`docs/process.md`](docs/process.md) — how Hermes and Claude Code split the work.
 - [`AGENTS.md`](AGENTS.md) — the contract every agent session reads first.
