@@ -62,7 +62,13 @@ Design-level goals:
   drops, never self-elevates (proposal Decision 11).
 - The unprivileged-vs-elevated difference from Linux is documented, not
   accidental: Linux lists all sockets and marks the unreadable ones;
-  Windows without elevation sees the own-process subset (ADR-0018).
+  Windows returns the full OWNER_PID table at both elevation levels —
+  live-verified on the owner's machines (task 4.3, 2026-12-15) — and the
+  difference is attribution only: unelevated, rows for processes the caller
+  may not query carry `AccessDenied`, never dropped. ADR-0018's
+  "own-process subset" wording predates that evidence: the contradiction is
+  stated here and reported to the orchestrator; the ADR is not edited
+  (AGENTS.md). See Decision 1 and Risks.
 
 Non-goals:
 
@@ -87,17 +93,28 @@ Helper extended tables with the `OWNER_PID` table classes. The owning PID is
 a field of every row, so there is no inode→PID walk — the Windows analogue of
 ADR-0010's `/proc` mapping phase simply does not exist. Design shape:
 
-- **Elevated**: `GetExtendedTcpTable` with `TCP_TABLE_OWNER_PID_ALL` (the
-  full table, all processes) and `GetExtendedUdpTable` with
-  `UDP_TABLE_OWNER_PID`. One table call per address family: `AF_INET`
+- **Table classes — one unconditional choice, both elevation levels**:
+  `GetExtendedTcpTable` with `TCP_TABLE_OWNER_PID_ALL` and
+  `GetExtendedUdpTable` with `UDP_TABLE_OWNER_PID`, held as a single
+  compile-time constant in the transport (`iphlp_transport.cpp`) — the code
+  never branches on elevation. One table call per address family: `AF_INET`
   (`MIB_TCPTABLE_OWNER_PID` / `MIB_UDPTABLE_OWNER_PID`) and `AF_INET6`
   (`MIB_TCP6TABLE_OWNER_PID` / `MIB_UDP6TABLE_OWNER_PID`).
-- **Unelevated**: the own-process subset — the caller's own connections with
-  their PID resolved. **The exact unelevated table-class behaviour is verified
-  live in task 4.3 on the owner's Windows machines, not asserted from
-  documentation** (tasks.md 2.1 says the same). The design fixes the elevated
-  classes and the record shape now; the unelevated class selection is
-  implemented against the task-4.3 evidence. See Risks.
+- **Live-verified class behaviour (task 4.3, owner's Windows machines,
+  2026-12-15)**: the OWNER_PID classes return the FULL table at both
+  elevation levels — an unelevated snapshot shows System (pid 4) and
+  foreign PIDs, exactly as an elevated one does. The unelevated-vs-elevated
+  difference is attribution only: unelevated, rows for processes the caller
+  may not query carry `completeness:1` (`AccessDenied`) with an empty path,
+  and TIME_WAIT rows carry pid 0 with `completeness:2` (`ProcessExited`);
+  elevated, the same table resolves those paths wherever the ambient token
+  allows (Decision 2). The provisional own-process-subset wording this
+  design once carried — proposal Decision 11's language, shared with
+  ADR-0018 — is contradicted by that evidence: the contradiction is stated
+  here and reported to the orchestrator, and those texts are not edited
+  here (AGENTS.md: an ADR is never rewritten, only superseded). The record
+  shape never needed a two-class split; the one-constant implementation
+  serves both levels unchanged.
 - **UDP rows are bound endpoints, remote projected zero (variant A,
   owner-decided 2026-12-15).** The IP Helper OWNER_PID UDP tables are the
   *bound*-endpoint tables: `MIB_UDPROW_OWNER_PID` carries
@@ -144,24 +161,44 @@ and the snapshot must not depend on the stream — ADR-0010).
 The owning PID comes from the table row; the executable path is resolved
 per distinct PID:
 
-- `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)` — the
-  least-rights access that permits the image-name query — then
-  `QueryFullProcessImageNameW`. The short name is the basename of the image
-  name, exactly as on Linux (`/proc/[pid]/exe` basename).
+- **No privilege adjustment or escalation of any kind**: the backend never
+  calls `AdjustTokenPrivileges` or `LookupPrivilegeValue`, never enables
+  `SeDebugPrivilege`, and never escalates. Attribution runs under the
+  ambient token of the integrating process — whatever elevation level the
+  caller already holds — consistent with the never-self-elevates goal and
+  with the probe's reporting of the ambient token (Decision 6). The
+  live-verified consequence (task 4.3, 2026-12-15): system services stay
+  `AccessDenied` even elevated, and their rows are returned marked, never
+  dropped.
+- `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)` under that
+  ambient token — the least-rights access that permits the image-name query
+  — then `QueryFullProcessImageNameW`. The short name is the basename of the
+  image name, exactly as on Linux (`/proc/[pid]/exe` basename). These two
+  calls are the whole attribution mechanism; nothing else grants, requests
+  or assumes rights.
 - **UTF-16→UTF-8 conversion lives in the parser layer** (Decision 3): a pure
   `utf16le` decoder with U+FFFD substitution for malformed units, unit-tested
   on Linux. The transport hands over a `std::wstring` view; nothing in the
   backend does hand-rolled conversion.
 - **Win32 failure → completeness mark, never a drop (SS-2)**:
   `ERROR_ACCESS_DENIED` → `Completeness::AccessDenied`;
-  `ERROR_INVALID_PARAMETER` (the PID no longer exists) → `Completeness::
-  ProcessExited`; any other failure of the open or of the image-name query →
-  `Completeness::PartialMetadata`. The mapping is a pure function, so the
-  fixture tests cover the enum table without a Windows host.
+  `ERROR_INVALID_PARAMETER` → `Completeness::ProcessExited`; any other
+  failure of the open → `Completeness::PartialMetadata`. The mapping is a
+  pure function, so the fixture tests cover the enum table without a
+  Windows host. Two precision points, live-pinned by task 4.3
+  (2026-12-15): TIME_WAIT rows carry pid 0, whose `OpenProcess(0)` fails
+  with `ERROR_INVALID_PARAMETER` — the same `ProcessExited` mark as an
+  exited PID, a different cause (no PID, not a dead one); and an image-name
+  query that fails on an already-open handle loses its `GetLastError()` —
+  the transport's `image_path()` returns an empty path and the backend maps
+  that to `PartialMetadata`, so every live `AccessDenied` row comes from
+  the `OpenProcess` failure itself, never from the image-name query.
 - **Protected processes (PPL) are unopenable even by an administrator** —
-  `OpenProcess` fails with `ERROR_ACCESS_DENIED`. That is the expected
-  `AccessDenied` mark, not a defect: the elevated snapshot still returns the
-  record, marked.
+  `OpenProcess` fails with `ERROR_ACCESS_DENIED`. Live-verified on the
+  owner's machines (task 4.3, 2026-12-15): even elevated, System (pid 4),
+  the svchost pool and lsass stay `AccessDenied` — the expected mark, not a
+  defect; the elevated snapshot still returns the record, marked, never
+  dropped (SS-2).
 - One open per distinct PID within the snapshot call (a small pid→handle
   memo), mirroring the Linux walk's in-call reuse.
 - The record is returned with whatever resolved — an exited or protected
@@ -415,15 +452,21 @@ would be an unverified claim about the core).
 
 ## Risks / Trade-offs
 
-- [Risk] **The unelevated table-class behaviour is not yet observed.** The
-  exact set `GetExtendedTcpTable`/`GetExtendedUdpTable` return without
-  elevation (and which classes the unelevated path uses) is verified live in
-  task 4.3 on the owner's Windows machines — the design deliberately does not
-  assert it from documentation. Until 4.3 runs, the own-process subset is a
-  locked scope decision whose *mechanism* is provisional.
-  → Mitigation: the unelevated class selection is isolated behind the thin
-  transport, so the live evidence changes one constant, not the parsers, the
-  backend structure or the tests.
+- [Risk] **The unelevated table-class behaviour — closed by live evidence.**
+  Task 4.3 on the owner's Windows machines (2026-12-15) settled the question
+  this risk once guarded: `GetExtendedTcpTable` with
+  `TCP_TABLE_OWNER_PID_ALL` and `GetExtendedUdpTable` with
+  `UDP_TABLE_OWNER_PID` return the FULL table without elevation — System
+  (pid 4) and foreign PIDs present, the same shape with and without
+  elevation. The provisional "own-process subset" mechanism never
+  materialised: the transport's single unconditional table-class constant
+  serves both elevation levels as-is, so the anticipated one-constant
+  change was zero lines, and the parsers, the backend structure and the
+  tests were right for both cases by construction. The unprivileged-vs-
+  elevated difference is attribution only (unelevated foreign-process rows
+  carry `completeness:1` `AccessDenied` with an empty path; TIME_WAIT rows
+  carry pid 0 and `completeness:2` `ProcessExited`) — the known SS-2
+  marking behaviour, not a class-selection defect. No mitigation remains.
 - [Risk] **Dual-stack sockets may appear in both the IPv4 and the IPv6
   table** (the IPv4-mapped view plus the native view of one socket), which
   would double-report a connection. The documented behaviour is ambiguous and
@@ -441,6 +484,10 @@ would be an unverified claim about the core).
   detectable).
 - [Risk] **Protected processes (PPL) are unopenable even elevated**, so the
   elevated snapshot also carries `AccessDenied` marks for some rows.
+  Live-verified on the owner's machines (task 4.3, 2026-12-15): System
+  (pid 4), the svchost pool and lsass stay `AccessDenied` even elevated —
+  their protections hold against an elevated token when the backend enables
+  no extra privilege (Decision 2: none, by design).
   → Mitigation: it is the documented Win32 outcome, mapped to the existing
   completeness enum — the record is returned marked, per SS-2, and the
   elevated scenario in the delta spec says "for the processes the caller is
@@ -454,6 +501,14 @@ would be an unverified claim about the core).
   each way, one `check`), which is what the parser/transport split buys.
 - [Risk] **ADR-0003's QPC wording and the chosen base disagree.** A reader
   following only the ADR would expect `QueryPerformanceCounter`.
+  → Mitigation: the contradiction is stated here and reported to the
+  orchestrator; the ADR is not edited (AGENTS.md: never rewritten, only
+  superseded).
+- [Risk] **ADR-0018's privilege-model wording and the observed behaviour
+  disagree.** The ADR records "no elevation → the own-process subset of the
+  connection table; elevation → the full set"; the task-4.3 live evidence
+  (owner's Windows machines, 2026-12-15) shows the OWNER_PID classes return
+  the full table at both levels, the difference confined to attribution.
   → Mitigation: the contradiction is stated here and reported to the
   orchestrator; the ADR is not edited (AGENTS.md: never rewritten, only
   superseded).
@@ -485,8 +540,12 @@ recorded as such:
   the IPv4 and IPv6 tables, and therefore whether the backend needs a
   cross-table dedup rule. Settled by the task-4.3 live evidence, not before;
   if needed, the rule lands in the backend's merge step.
-- **The exact unelevated table classes** (Risks, task 2.1): confirmed live in
-  task 4.3; the transport isolates the choice so the confirmation is a
-  one-line change.
+- **The exact unelevated table classes** (Risks, task 2.1) — **settled by
+  the task-4.3 live evidence (owner's Windows machines, 2026-12-15)**: the
+  OWNER_PID classes return the full table without elevation, so no class
+  change was ever needed. The transport's single unconditional constant
+  serves both elevation levels as-is — the anticipated one-line change was
+  zero lines — and the unprivileged-vs-elevated difference is attribution
+  only (Decision 1).
 - The proposal's `ErrorCode::Unsupported` question is **not open**: decided
   (owner, 2026-12-15) as `InsufficientPrivileges`, recorded in Decision 6.

@@ -69,9 +69,11 @@ changes it. The table dies with the archive.
 ## 2. Windows backend (`src/windows10/`)
 
 - [ ] 2.1 `Windows10Backend : PlatformBackend` — `take_snapshot()` calls
-  `GetExtendedTcpTable` / `GetExtendedUdpTable` (elevated: `*_OWNER_PID_ALL`;
-  unelevated: the own-process subset — the exact table class and elevation
-  behaviour are verified live in task 4.3, not asserted from documentation),
+  `GetExtendedTcpTable` / `GetExtendedUdpTable` (live-verified in task 4.3:
+  `TCP_TABLE_OWNER_PID_ALL` / `UDP_TABLE_OWNER_PID` return the full table at
+  both elevation levels — the single unconditional constant at
+  `src/windows10/iphlp_transport.cpp:26-27` — and the unelevated-vs-elevated
+  difference is attribution only),
   maps rows via the parsers, resolves
   paths via `OpenProcess` + `QueryFullProcessImageNameW`, marks completeness,
   and fills netns zeros (ADR-0009). `start_stream()`/`stop_stream()` report the
@@ -183,9 +185,31 @@ changes it. The table dies with the archive.
   the ADR-0018 snapshot-backend support statement pointing at
   `docs/adr/0018-windows10-backend.md` and `docs/building.md` §7. Reviewed
   against the actual `windows` CI job steps and ADR-0018 — accurate.
-- [ ] 4.3 Live verification on the owner's Windows machines (human bridge):
-  unelevated own-process snapshot, elevated full set, `check` truth. Verify:
-  owner-confirmed output.
+- [x] 4.3 Live verification on the owner's Windows machines (human bridge):
+  `check` truth at both elevation levels, unelevated snapshot (returns the
+  FULL table — the "own-process subset" expectation was falsified live),
+  elevated snapshot with attribution. Verify: owner-confirmed output.
+  — Evidence: owner-confirmed output from the owner's Windows machines
+  (2026-12-15), collected under task 4.3. `check` unelevated:
+  `elevated: no`, `iphlp: available`, `snapshot: supported`,
+  `stream: unavailable (InsufficientPrivileges)`, exit 0 — matches design
+  Decision 6; `check` elevated: `elevated: yes`, otherwise identical.
+  `snapshot` unelevated: FULL table returned (not the own-process subset
+  Decision 1 once predicted) — System pid=4 and foreign PIDs all present;
+  foreign/unopenable processes carry `completeness:1` (AccessDenied), empty
+  path; TIME_WAIT rows carry pid 0 and `completeness:2` (ProcessExited).
+  `snapshot` elevated (after the `image_path()` fix, commit 6106a4f):
+  attribution works — SearchApp.exe, Code.exe, chrome.exe (multiple PIDs),
+  esrv.exe, OneDrive.Sync.Service.exe all got non-empty `exe_path` +
+  `short_name`, non-zero quantised `start_time_ns`, `completeness:0`; the
+  same PID carries the same `start_time_ns` across rows. System services
+  (System pid=4, svchost pool, lsass) remain `completeness:1` (AccessDenied)
+  — marked, never dropped (SS-2). Defect found and fixed en route:
+  `IphlpProcess::image_path()` used a NULL-buffer sizing call for
+  `QueryFullProcessImageNameW`, which has no such contract — every path came
+  back empty and attribution never ran live. Fixed in 6106a4f (real
+  32,768-unit buffer, sized at the documented long-path ceiling). The fix is
+  on main; CI green; the live re-run above is with the fix.
 
 ## 5. Release
 
