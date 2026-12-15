@@ -105,7 +105,7 @@ jobs:
       # authoring host had no Windows/MSVC toolchain to run them locally.
       # The binary is build\synsight-cli.exe (Ninja single-config).
 
-      - name: CLI smoke: check --json
+      - name: 'CLI smoke: check --json'
         shell: pwsh
         run: |
           $lines = @(& .\build\synsight-cli.exe check --json)
@@ -120,7 +120,7 @@ jobs:
             throw "check --json: expected one stream check record with supported=false and reason=InsufficientPrivileges; got: $($lines -join ' | ')"
           }
 
-      - name: CLI smoke: snapshot --json
+      - name: 'CLI smoke: snapshot --json'
         shell: pwsh
         run: |
           $lines = @(& .\build\synsight-cli.exe snapshot --json)
@@ -132,7 +132,7 @@ jobs:
             }
           }
 
-      - name: CLI smoke: monitor refused (exit 3)
+      - name: 'CLI smoke: monitor refused (exit 3)'
         shell: pwsh
         run: |
           $stderrPath = Join-Path $env:RUNNER_TEMP 'synsight-monitor-stderr.txt'
@@ -146,7 +146,7 @@ jobs:
             throw "monitor: refused command must keep stdout empty; got: $($stdout -join ' | ')"
           }
 
-      - name: CLI smoke: sync refused (exit 3)
+      - name: 'CLI smoke: sync refused (exit 3)'
         shell: pwsh
         run: |
           $stderrPath = Join-Path $env:RUNNER_TEMP 'synsight-sync-stderr.txt'
