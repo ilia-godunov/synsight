@@ -87,7 +87,7 @@ as-is by the owner.** The measurable consequence for the forecast is that
 implementer-lite work is being billed on the pro lane, not flash.
 
 The whole-project dollar figure, from the DeepSeek Platform portal (the
-authoritative billing source): **$18.92 total** ($13.95 + $4.97, 2026-12-14 and
+authoritative billing source): **$18.52 total** ($13.95 + $4.57, 2026-12-14 and
 2026-12-15). An earlier figure here — $142.97, summed from Claude Code's
 `modelUsage.costUSD` — was withdrawn as wrong by ~8×: Claude Code prices
 DeepSeek-route models with `costBasis: "unknown"`, so its per-run `costUSD`
