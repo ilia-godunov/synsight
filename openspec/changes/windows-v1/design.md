@@ -330,6 +330,36 @@ rejected).
   tracepoints). The CLI stays a thin adapter over the public API plus the
   platform probe; it never reaches into the backend beyond that.
 
+The split's concrete portability map — each Linux-only dependency in
+`src/cli.cpp` and its Windows counterpart, recorded so the slice-4
+implementer does not invent the counterpart mid-run:
+
+- `format_address` uses `inet_ntop` (`<arpa/inet.h>`) → replace with a small
+  platform-independent IPv4/IPv6 formatter (a pure function, unit-testable
+  on Linux) rather than pulling in `ws2_32`/`InetNtop`; the Linux output
+  must be byte-identical.
+- `host_info()` uses `uname` (`<sys/utsname.h>`) → Windows counterpart
+  `RtlGetVersion` for the os/kernel fields plus `_M_X64`/`_M_ARM64` for the
+  arch field; the Linux path stays `uname`.
+- `format_wall_ns` uses `gmtime_r` → Windows `gmtime_s` (the argument order
+  differs), guarded with `#ifdef _WIN32`; Linux keeps `gmtime_r`.
+- The Linux probes — `probe_host`, `probe_capabilities`, `probe_tracepoints`,
+  `file_readable`, `read_sysctl`, the `/proc` and tracefs reads, and the
+  capability/tracepoint/sysctl fields of the check record — are Linux-only
+  and are guarded under `#ifndef _WIN32`. The Windows `check` routes through
+  the existing `windows10::probe_windows10()` (built in slice 2, task 2.2).
+- The SIGINT handling (`handle_sigint` / `install_sigint_handler` /
+  `sigint_received`) is used by monitor/sync only — those commands refuse on
+  Windows (the `cli` delta spec), so the signal code may stay Linux-guarded;
+  `main` must still compile cleanly under MSVC.
+- The record writers, `JsonWriter`, `OutputSink`, the name tables, the
+  sync/verdict helpers and the snapshot path are platform-independent and
+  must compile as-is under MSVC with no Linux headers.
+- CMake: the CLI target is un-gated under WIN32 (currently excluded). The
+  Windows CLI needs no link library beyond what the backend already links
+  (`iphlpapi`, `mincore`), provided `format_address` is written without
+  `ws2_32`.
+
 Rejected: a new `ErrorCode::Unsupported` for Windows now (the proposal
 decided against it — "no stream path on this host" already has a code, and
 windows-v2 makes the stub temporary); a Windows backend behind a different

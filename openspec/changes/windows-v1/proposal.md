@@ -85,17 +85,16 @@ None — the Windows backend implements the existing `snapshot` and
 
 - `snapshot` — gains a Windows privilege-model requirement: the enumerated set
   is the caller's own-process connections without elevation, the full set with
-  elevation; enrichment failure marks a record, never drops it. (Carried as the
-  single delta spec in this change.)
+  elevation; enrichment failure marks a record, never drops it.
+- `cli` — gains a Windows command-surface requirement: `check` and `snapshot`
+  are exposed; `monitor` and `sync` are refused (exit 3, stream unsupported)
+  because the event stream does not exist on Windows (windows-v2).
 
 Unchanged, recorded for an explicit capability map:
 
 - `process-attribution` — the existing identity scenarios are satisfied on
   Windows by `(pid, process creation time)`; the mechanism difference from
   `/proc` is a `design.md` detail, not a behaviour change.
-- `cli` — `check`/`snapshot` already promise truthful per-subsystem support
-  reporting; the Windows answer differs (stream unsupported) but the contract
-  does not.
 
 ## Impact
 
