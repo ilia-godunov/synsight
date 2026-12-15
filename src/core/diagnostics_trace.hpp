@@ -5,8 +5,6 @@
 #include <string>
 #include <utility>
 
-#include <unistd.h>
-
 #include "clock.hpp"
 #include "diagnostics_ring.hpp"
 #include "synsight/diagnostics.hpp"
@@ -53,8 +51,8 @@ void trace_diagnostics(const DiagnosticsContext* context, DiagnosticsSeverity se
     return;
   }
   DiagnosticsRecord record;
-  record.pid = static_cast<std::int32_t>(::getpid());
-  record.tid = static_cast<std::uint64_t>(static_cast<std::int64_t>(::gettid()));
+  record.pid = current_pid();
+  record.tid = current_tid();
   record.ts_ns = boottime_now_ns();
   record.module_id = module_id;
   record.function_id = function_id;

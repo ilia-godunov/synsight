@@ -3,7 +3,11 @@
 
 #include <mutex>
 
+#ifdef _WIN32
+#include "windows10_backend.hpp"
+#else
 #include "linux_backend.hpp"
+#endif
 
 namespace synsight::detail {
 
@@ -35,11 +39,18 @@ std::unique_ptr<PlatformBackend> make_backend() {
   if (factory) {
     return factory();
   }
-  // The Linux snapshot backend (SOCK_DIAG + /proc, ADR-0010) is the default
-  // (task 3.4). Its start_stream still reports InsufficientPrivileges until
-  // the BPF stream lands with slice 4 (SPEC §7: no unprivileged stream path
-  // on this host).
+  // The platform default (design.md Decision 6): the Windows IP Helper
+  // snapshot backend under _WIN32, the Linux SOCK_DIAG + /proc backend
+  // otherwise (ADR-0010). The stream surface differs per platform: on
+  // Windows start_stream reports InsufficientPrivileges — the agreed
+  // stream-absence convention until windows-v2 (Decision 6); on Linux the
+  // BPF stream is capability-gated (SPEC §7: no unprivileged stream path on
+  // this host).
+#ifdef _WIN32
+  return std::make_unique<windows10::Windows10Backend>();
+#else
   return std::make_unique<linux::LinuxBackend>();
+#endif
 }
 
 }  // namespace synsight::detail

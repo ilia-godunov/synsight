@@ -60,3 +60,35 @@ jobs:
 
       - name: Run scripts/verify.sh
         run: scripts/verify.sh
+
+  # Windows MSVC build + hermetic test suite (windows-v1 tasks 3.1-3.3,
+  # design.md Decision 7). Scope, stated honestly: configure + build + ctest
+  # only. It does NOT run clang-tidy (verify.sh's Linux naming gate), openspec
+  # validate, or the secret scan. What it proves: the platform-free core and
+  # the pure IP Helper parsers compile under MSVC and pass the hermetic tests.
+  # What it cannot prove: live Win32 API behaviour (IP Helper tables, token
+  # elevation, process path resolution) — that is task 4.3's human-bridge
+  # verification on the owner's Windows machines. The CLI target, the Linux
+  # backend/BPF pipeline and the Linux-only test TUs are gated out under
+  # NOT WIN32 in CMakeLists.txt (the parity gap is reported separately).
+  # The Visual Studio generator is multi-config, hence --config Debug and
+  # `ctest -C Debug`; CMAKE_BUILD_TYPE and SYNSIGHT_PRIVILEGED_TESTS=OFF are
+  # pinned to match the verify job's parity settings.
+  windows:
+    name: Windows build + hermetic tests (MSVC)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Configure (MSVC, Visual Studio 17 2022, x64)
+        run: >
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          -DCMAKE_BUILD_TYPE=Debug
+          -DSYNSIGHT_PRIVILEGED_TESTS=OFF
+
+      - name: Build (Debug)
+        run: cmake --build build --config Debug
+
+      - name: Test (Debug, hermetic suite)
+        run: ctest --test-dir build -C Debug --output-on-failure

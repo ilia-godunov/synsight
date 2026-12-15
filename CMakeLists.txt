@@ -17,13 +17,12 @@ endif()
 # DOCDIR), used by the INSTALL_INTERFACE include path and the install rules.
 include(GNUInstallDirs)
 
-# Static library — platform-independent engine, the Linux backend behind the
-# platform seam (ADR-0007), plus the embedded BPF skeleton (BPF object pipeline
-# below, design.md Decision 7 / ADR-0013).
+# Static library — platform-independent engine, the platform backend behind
+# the platform seam (ADR-0007), plus (Linux) the embedded BPF skeleton (BPF
+# object pipeline below, design.md Decision 7 / ADR-0013).
 add_library(synsight STATIC
   src/core/address_classifier.cpp
   src/core/bounded_event_queue.cpp
-  src/core/clock.cpp
   src/core/diagnostics_ring.cpp
   src/core/dispatcher.cpp
   src/core/monitor.cpp
@@ -34,17 +33,34 @@ add_library(synsight STATIC
   src/core/sync_merge.cpp
   src/core/tracker.cpp
   src/core/udp_expiry_timer.cpp
-  src/linux/bpf_loader.cpp
-  src/linux/bpf_stream.cpp
-  src/linux/linux_backend.cpp
-  src/linux/netlink_diag.cpp
-  src/linux/proc_walk.cpp
-  src/linux/stream_attribution.cpp
-  src/linux/stream_event.cpp
   # Platform-free Windows IP Helper table decoder (design.md Decision 7):
   # compiles unconditionally on every platform and is unit-tested on Linux CI.
   src/windows10/iphlp_parse.cpp
 )
+if(WIN32)
+  # Windows 10 backend + the Windows clock primitives (design.md Decisions
+  # 5-7). The clock selection is link-time, by source list (Decision 5):
+  # src/core/clock.cpp is the Linux definition and is not compiled here.
+  target_sources(synsight PRIVATE
+    src/windows10/clock_win32.cpp
+    src/windows10/iphlp_transport.cpp
+    src/windows10/windows10_backend.cpp
+    src/windows10/windows10_probe.cpp
+  )
+else()
+  # Linux backend + the Linux clock definitions (design.md Decision 5:
+  # link-time selection by source list, no _WIN32 in core).
+  target_sources(synsight PRIVATE
+    src/core/clock.cpp
+    src/linux/bpf_loader.cpp
+    src/linux/bpf_stream.cpp
+    src/linux/linux_backend.cpp
+    src/linux/netlink_diag.cpp
+    src/linux/proc_walk.cpp
+    src/linux/stream_attribution.cpp
+    src/linux/stream_event.cpp
+  )
+endif()
 target_include_directories(synsight PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
@@ -54,7 +70,17 @@ target_include_directories(synsight PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/linux
   ${CMAKE_CURRENT_SOURCE_DIR}/bpf  # synsight_bpf.h: the shared wire format
 )
-target_compile_options(synsight PRIVATE -Wall -Wextra -Wpedantic)
+if(WIN32)
+  # platform_backend.cpp includes "windows10_backend.hpp" by bare name under
+  # _WIN32 (design.md Decision 6); src/windows10 must be on the include path.
+  target_include_directories(synsight PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/windows10)
+endif()
+if(MSVC)
+  target_compile_options(synsight PRIVATE /W4)
+else()
+  target_compile_options(synsight PRIVATE -Wall -Wextra -Wpedantic)
+endif()
 
 # Project the project() VERSION into the library as a string literal macro.
 # The quotes are part of the definition so the preprocessor sees a string
@@ -68,102 +94,117 @@ target_compile_definitions(synsight PRIVATE
 find_package(Threads REQUIRED)
 target_link_libraries(synsight PUBLIC Threads::Threads)
 
-# The Linux stream consumer (slice 4) links libbpf (BSD-2-Clause system
-# dependency per ADR-0002); static-library consumers inherit the link dep.
-find_library(SYNSIGHT_LIBBPF_LIB NAMES bpf REQUIRED)
-target_link_libraries(synsight PRIVATE ${SYNSIGHT_LIBBPF_LIB})
+# The Windows backend links the IP Helper API (design.md Decision 7): a
+# Windows system library, no third-party dependency.
+if(WIN32)
+  target_link_libraries(synsight PRIVATE iphlpapi)
+endif()
 
-# --- BPF object pipeline (design.md Decision 7; ADR-0002, ADR-0013) ---------
-# bpf/*.c (GPL-2.0-only C) is compiled by clang-18 for the BPF target; bpftool
-# generates one C skeleton header per object; a generated link-anchor TU
-# includes the skeletons so the embedded object bytes and the loader glue are
-# linked into libsynsight.a. No runtime .o, no on-target compiler (ADR-0013).
-# The real BPF programs arrive with task 4.1.
-find_program(SYNSIGHT_BPF_CLANG NAMES clang-18 clang REQUIRED)
-find_program(SYNSIGHT_BPFTOOL NAMES bpftool REQUIRED)
-find_path(SYNSIGHT_LIBBPF_INCLUDE_DIR bpf/libbpf.h REQUIRED)
+# Everything below is Linux-only (design.md Decision 7): libbpf, clang-18,
+# bpftool and the BPF object pipeline do not exist on the MSVC Windows job.
+if(NOT WIN32)
+  # The Linux stream consumer (slice 4) links libbpf (BSD-2-Clause system
+  # dependency per ADR-0002); static-library consumers inherit the link dep.
+  find_library(SYNSIGHT_LIBBPF_LIB NAMES bpf REQUIRED)
+  target_link_libraries(synsight PRIVATE ${SYNSIGHT_LIBBPF_LIB})
 
-file(GLOB SYNSIGHT_BPF_SOURCES CONFIGURE_DEPENDS
-     "${CMAKE_CURRENT_SOURCE_DIR}/bpf/*.c")
-set(SYNSIGHT_BPF_VMLINUX_H "${CMAKE_CURRENT_SOURCE_DIR}/bpf/vmlinux.h")
+  # --- BPF object pipeline (design.md Decision 7; ADR-0002, ADR-0013) -------
+  # bpf/*.c (GPL-2.0-only C) is compiled by clang-18 for the BPF target;
+  # bpftool generates one C skeleton header per object; a generated
+  # link-anchor TU includes the skeletons so the embedded object bytes and the
+  # loader glue are linked into libsynsight.a. No runtime .o, no on-target
+  # compiler (ADR-0013). The real BPF programs arrive with task 4.1.
+  find_program(SYNSIGHT_BPF_CLANG NAMES clang-18 clang REQUIRED)
+  find_program(SYNSIGHT_BPFTOOL NAMES bpftool REQUIRED)
+  find_path(SYNSIGHT_LIBBPF_INCLUDE_DIR bpf/libbpf.h REQUIRED)
 
-set(SYNSIGHT_BPF_OUT "${CMAKE_CURRENT_BINARY_DIR}/bpf")
-file(MAKE_DIRECTORY "${SYNSIGHT_BPF_OUT}")
+  file(GLOB SYNSIGHT_BPF_SOURCES CONFIGURE_DEPENDS
+       "${CMAKE_CURRENT_SOURCE_DIR}/bpf/*.c")
+  set(SYNSIGHT_BPF_VMLINUX_H "${CMAKE_CURRENT_SOURCE_DIR}/bpf/vmlinux.h")
 
-set(SYNSIGHT_BPF_SKELETONS "")
-set(SYNSIGHT_BPF_ANCHOR_INCLUDES "")
-foreach(bpf_source IN LISTS SYNSIGHT_BPF_SOURCES)
-  get_filename_component(bpf_name "${bpf_source}" NAME_WE)
-  set(bpf_object "${SYNSIGHT_BPF_OUT}/${bpf_name}.bpf.o")
-  set(bpf_skeleton "${SYNSIGHT_BPF_OUT}/${bpf_name}.skel.h")
+  set(SYNSIGHT_BPF_OUT "${CMAKE_CURRENT_BINARY_DIR}/bpf")
+  file(MAKE_DIRECTORY "${SYNSIGHT_BPF_OUT}")
 
-  add_custom_command(
-    OUTPUT "${bpf_object}"
-    COMMAND "${SYNSIGHT_BPF_CLANG}" -target bpf -g -O2 -D__TARGET_ARCH_x86
-            -I"${CMAKE_CURRENT_SOURCE_DIR}/bpf"
-            -c "${bpf_source}" -o "${bpf_object}"
-    DEPENDS "${bpf_source}" "${SYNSIGHT_BPF_VMLINUX_H}"
-    VERBATIM
-    COMMENT "BPF: clang -target bpf ${bpf_name}"
-  )
+  set(SYNSIGHT_BPF_SKELETONS "")
+  set(SYNSIGHT_BPF_ANCHOR_INCLUDES "")
+  foreach(bpf_source IN LISTS SYNSIGHT_BPF_SOURCES)
+    get_filename_component(bpf_name "${bpf_source}" NAME_WE)
+    set(bpf_object "${SYNSIGHT_BPF_OUT}/${bpf_name}.bpf.o")
+    set(bpf_skeleton "${SYNSIGHT_BPF_OUT}/${bpf_name}.skel.h")
 
-  # bpftool gen skeleton writes to stdout only, hence the shell redirect.
-  # The generated C identifiers get the "_skel" suffix: a skeleton named
-  # "synsight" would collide with the synsight namespace of the library it
-  # links into.
-  add_custom_command(
-    OUTPUT "${bpf_skeleton}"
-    COMMAND sh -c "\"${SYNSIGHT_BPFTOOL}\" gen skeleton \"${bpf_object}\" name \"${bpf_name}_skel\" > \"${bpf_skeleton}\""
-    DEPENDS "${bpf_object}"
-    VERBATIM
-    COMMENT "BPF: bpftool gen skeleton ${bpf_name}"
-  )
+    add_custom_command(
+      OUTPUT "${bpf_object}"
+      COMMAND "${SYNSIGHT_BPF_CLANG}" -target bpf -g -O2 -D__TARGET_ARCH_x86
+              -I"${CMAKE_CURRENT_SOURCE_DIR}/bpf"
+              -c "${bpf_source}" -o "${bpf_object}"
+      DEPENDS "${bpf_source}" "${SYNSIGHT_BPF_VMLINUX_H}"
+      VERBATIM
+      COMMENT "BPF: clang -target bpf ${bpf_name}"
+    )
 
-  list(APPEND SYNSIGHT_BPF_SKELETONS "${bpf_skeleton}")
-  string(APPEND SYNSIGHT_BPF_ANCHOR_INCLUDES
-         "#include \"${bpf_name}.skel.h\"\n")
-endforeach()
+    # bpftool gen skeleton writes to stdout only, hence the shell redirect.
+    # The generated C identifiers get the "_skel" suffix: a skeleton named
+    # "synsight" would collide with the synsight namespace of the library it
+    # links into.
+    add_custom_command(
+      OUTPUT "${bpf_skeleton}"
+      COMMAND sh -c "\"${SYNSIGHT_BPFTOOL}\" gen skeleton \"${bpf_object}\" name \"${bpf_name}_skel\" > \"${bpf_skeleton}\""
+      DEPENDS "${bpf_object}"
+      VERBATIM
+      COMMENT "BPF: bpftool gen skeleton ${bpf_name}"
+    )
 
-# Link-anchor TU, generated into the build tree (GPL-2.0-only: it embeds the
-# GPL-2.0-only BPF object bytes, ADR-0002). Referencing the skeleton loaders
-# forces the bytes and loader glue into libsynsight.a; the real consumer
-# arrives with task 4.1 (src/linux/) and replaces this anchor.
-set(SYNSIGHT_BPF_ANCHOR "${SYNSIGHT_BPF_OUT}/skeleton_anchor.cpp")
-file(WRITE "${SYNSIGHT_BPF_ANCHOR}"
-[=[// SPDX-License-Identifier: GPL-2.0-only
+    list(APPEND SYNSIGHT_BPF_SKELETONS "${bpf_skeleton}")
+    string(APPEND SYNSIGHT_BPF_ANCHOR_INCLUDES
+           "#include \"${bpf_name}.skel.h\"\n")
+  endforeach()
+
+  # Link-anchor TU, generated into the build tree (GPL-2.0-only: it embeds
+  # the GPL-2.0-only BPF object bytes, ADR-0002). Referencing the skeleton
+  # loaders forces the bytes and loader glue into libsynsight.a; the real
+  # consumer arrives with task 4.1 (src/linux/) and replaces this anchor.
+  set(SYNSIGHT_BPF_ANCHOR "${SYNSIGHT_BPF_OUT}/skeleton_anchor.cpp")
+  file(WRITE "${SYNSIGHT_BPF_ANCHOR}"
+  [=[// SPDX-License-Identifier: GPL-2.0-only
 // Generated by CMakeLists.txt (BPF object pipeline, design.md Decision 7).
 // Link anchor: referencing the skeleton loaders forces the embedded BPF
 // object bytes and the loader glue into libsynsight.a (ADR-0013: no runtime
 // .o, no on-target compiler). The real consumer arrives with task 4.1.
 ]=])
-file(APPEND "${SYNSIGHT_BPF_ANCHOR}" "${SYNSIGHT_BPF_ANCHOR_INCLUDES}")
-file(APPEND "${SYNSIGHT_BPF_ANCHOR}"
-"extern \"C\" void synsight_bpf_skeleton_link_anchor() {\n")
-foreach(bpf_source IN LISTS SYNSIGHT_BPF_SOURCES)
-  get_filename_component(bpf_name "${bpf_source}" NAME_WE)
+  file(APPEND "${SYNSIGHT_BPF_ANCHOR}" "${SYNSIGHT_BPF_ANCHOR_INCLUDES}")
   file(APPEND "${SYNSIGHT_BPF_ANCHOR}"
-"  struct ${bpf_name}_skel* ${bpf_name}_skel = ${bpf_name}_skel__open();\n"
-"  if (${bpf_name}_skel != nullptr) {\n"
-"    ${bpf_name}_skel__destroy(${bpf_name}_skel);\n"
-"  }\n")
-endforeach()
-file(APPEND "${SYNSIGHT_BPF_ANCHOR}" "}\n")
+  "extern \"C\" void synsight_bpf_skeleton_link_anchor() {\n")
+  foreach(bpf_source IN LISTS SYNSIGHT_BPF_SOURCES)
+    get_filename_component(bpf_name "${bpf_source}" NAME_WE)
+    file(APPEND "${SYNSIGHT_BPF_ANCHOR}"
+  "  struct ${bpf_name}_skel* ${bpf_name}_skel = ${bpf_name}_skel__open();\n"
+  "  if (${bpf_name}_skel != nullptr) {\n"
+  "    ${bpf_name}_skel__destroy(${bpf_name}_skel);\n"
+  "  }\n")
+  endforeach()
+  file(APPEND "${SYNSIGHT_BPF_ANCHOR}" "}\n")
 
-set_source_files_properties("${SYNSIGHT_BPF_ANCHOR}" PROPERTIES
-  OBJECT_DEPENDS "${SYNSIGHT_BPF_SKELETONS}")
-target_sources(synsight PRIVATE "${SYNSIGHT_BPF_ANCHOR}")
-target_include_directories(synsight PRIVATE
-  "${SYNSIGHT_BPF_OUT}" "${SYNSIGHT_LIBBPF_INCLUDE_DIR}")
+  set_source_files_properties("${SYNSIGHT_BPF_ANCHOR}" PROPERTIES
+    OBJECT_DEPENDS "${SYNSIGHT_BPF_SKELETONS}")
+  target_sources(synsight PRIVATE "${SYNSIGHT_BPF_ANCHOR}")
+  target_include_directories(synsight PRIVATE
+    "${SYNSIGHT_BPF_OUT}" "${SYNSIGHT_LIBBPF_INCLUDE_DIR}")
 
-# The `bpf` target builds the BPF objects and generates the skeletons; it is
-# part of the default build so the pipeline runs on every `cmake --build`.
-add_custom_target(bpf ALL DEPENDS ${SYNSIGHT_BPF_SKELETONS})
+  # The `bpf` target builds the BPF objects and generates the skeletons; it is
+  # part of the default build so the pipeline runs on every `cmake --build`.
+  add_custom_target(bpf ALL DEPENDS ${SYNSIGHT_BPF_SKELETONS})
+endif()
 
 # CLI front end (poc-v1 slice 5): check, snapshot, monitor, sync — a thin
 # adapter over the public API (SS-12, SS-13, design.md Decision 10).
-add_executable(synsight-cli src/cli.cpp)
-target_link_libraries(synsight-cli PRIVATE synsight)
-target_compile_options(synsight-cli PRIVATE -Wall -Wextra -Wpedantic)
+# Linux-only until the Windows CLI probe split lands (slice 4): src/cli.cpp
+# includes <arpa/inet.h>, <sys/utsname.h> and <unistd.h>, so the target and
+# its install rule are gated under NOT WIN32.
+if(NOT WIN32)
+  add_executable(synsight-cli src/cli.cpp)
+  target_link_libraries(synsight-cli PRIVATE synsight)
+  target_compile_options(synsight-cli PRIVATE -Wall -Wextra -Wpedantic)
+endif()
 
 # Tests. Unit tests are hermetic and need no privileges (SS-15, ADR-0007):
 # they run the core against a fake PlatformBackend, with no kernel and no
@@ -230,7 +271,10 @@ endfunction()
 
 synsight_add_unit_test(placeholder_test)
 synsight_add_unit_test(test_bounded_event_queue)
-synsight_add_unit_test(test_diagnostics)
+if(NOT WIN32)
+  # <unistd.h>: the diagnostics pid assertion calls ::getpid().
+  synsight_add_unit_test(test_diagnostics)
+endif()
 synsight_add_unit_test(test_tracker)
 synsight_add_unit_test(test_address_classifier)
 synsight_add_unit_test(test_dispatcher)
@@ -240,36 +284,60 @@ synsight_add_unit_test(test_initial_sync)
 synsight_add_unit_test(test_monitor_slow_callback)
 synsight_add_unit_test(test_clock_anchor)
 synsight_add_unit_test(test_udp_idle_timeout)
-synsight_add_unit_test(test_netlink_diag_parser)
+if(NOT WIN32)
+  # <linux/inet_diag.h>: SOCK_DIAG fixture constants.
+  synsight_add_unit_test(test_netlink_diag_parser)
+endif()
 synsight_add_unit_test(test_iphlp_parse_tcp)
 synsight_add_unit_test(test_iphlp_parse_udp)
 synsight_add_unit_test(test_iphlp_parse_helpers)
-synsight_add_unit_test(test_proc_walk)
-synsight_add_unit_test(test_snapshot_independent_of_session)
+if(NOT WIN32)
+  # <sys/stat.h>, <unistd.h>: fixture /proc tree with symlinks and ::getpid().
+  synsight_add_unit_test(test_proc_walk)
+  # <arpa/inet.h>, <sys/socket.h>: opens real POSIX sockets and walks /proc.
+  synsight_add_unit_test(test_snapshot_independent_of_session)
+endif()
+# Header-only helpers with no platform dependency, despite living under
+# src/linux/: kept registered on both hosts for parity.
 synsight_add_unit_test(test_lost_counter)
 synsight_add_unit_test(test_bpf_grade)
-synsight_add_unit_test(test_stream_attribution)
-synsight_add_unit_test(test_stream_event_decode)
+if(NOT WIN32)
+  # <sys/stat.h>, <unistd.h>: fixture /proc tree for stream attribution.
+  synsight_add_unit_test(test_stream_attribution)
+  # <netinet/tcp.h>: TCP state constants (plus <unistd.h>).
+  synsight_add_unit_test(test_stream_event_decode)
+endif()
 synsight_add_unit_test(test_partial_capability_session)
-synsight_add_unit_test(test_nfr_invariants)
-synsight_add_e2e_test(test_snapshot_e2e)
-synsight_add_privileged_e2e_test(test_stream_e2e)
+if(NOT WIN32)
+  # <sys/resource.h>: getrusage(RUSAGE_SELF) for the RSS invariant.
+  synsight_add_unit_test(test_nfr_invariants)
+endif()
+if(NOT WIN32)
+  # <poll.h>, <unistd.h>: POSIX sockets + real SOCK_DIAG /proc snapshot.
+  synsight_add_e2e_test(test_snapshot_e2e)
+  # <sys/wait.h>, <unistd.h>: privileged BPF stream e2e (Linux-only).
+  synsight_add_privileged_e2e_test(test_stream_e2e)
+endif()
 
 # CLI test scripts (poc-v1 slice 5). The hermetic one runs in the default
 # suite without capabilities; the privileged one needs the capability set
 # (ADR-0005) and joins the capability-tagged suite (task 6.2): disabled in
 # the default configuration, enabled with the `privileged` label when
 # SYNSIGHT_PRIVILEGED_TESTS is ON.
-add_test(NAME cli.hermetic
-  COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_cli.sh
-          $<TARGET_FILE:synsight-cli>)
-add_test(NAME cli.privileged
-  COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_cli_privileged.sh
-          $<TARGET_FILE:synsight-cli>)
-if(SYNSIGHT_PRIVILEGED_TESTS)
-  set_tests_properties(cli.privileged PROPERTIES LABELS "e2e;privileged")
-else()
-  set_tests_properties(cli.privileged PROPERTIES DISABLED TRUE LABELS "e2e;privileged")
+# Linux-only: bash + the synsight-cli target, which is gated out on Windows
+# until the CLI split lands (slice 4).
+if(NOT WIN32)
+  add_test(NAME cli.hermetic
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_cli.sh
+            $<TARGET_FILE:synsight-cli>)
+  add_test(NAME cli.privileged
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/test_cli_privileged.sh
+            $<TARGET_FILE:synsight-cli>)
+  if(SYNSIGHT_PRIVILEGED_TESTS)
+    set_tests_properties(cli.privileged PROPERTIES LABELS "e2e;privileged")
+  else()
+    set_tests_properties(cli.privileged PROPERTIES DISABLED TRUE LABELS "e2e;privileged")
+  endif()
 endif()
 
 # Bench: the load generator and the NFR measurement harness (poc-v1 tasks
@@ -281,11 +349,15 @@ endif()
 #                              (SS-17: no target values asserted).
 # The binary lives under <build>/bench/ so scripts/apply-caps.sh names it
 # (ADR-0005, task 1.3) — the stream needs the capability set.
-add_executable(synsight-bench bench/synsight_bench.cpp)
-target_link_libraries(synsight-bench PRIVATE synsight)
-target_compile_options(synsight-bench PRIVATE -Wall -Wextra -Wpedantic)
-set_target_properties(synsight-bench PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bench")
+# Linux-only: bench/synsight_bench.cpp includes <arpa/inet.h>, <netinet/in.h>,
+# <sys/resource.h>, <sys/socket.h>, <sys/utsname.h> and <unistd.h>.
+if(NOT WIN32)
+  add_executable(synsight-bench bench/synsight_bench.cpp)
+  target_link_libraries(synsight-bench PRIVATE synsight)
+  target_compile_options(synsight-bench PRIVATE -Wall -Wextra -Wpedantic)
+  set_target_properties(synsight-bench PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bench")
+endif()
 
 # --- Installation (poc-v1 packaging) ----------------------------------------
 # User-space install surface only (SS-16, ADR-0002):
@@ -321,8 +393,10 @@ install(FILES ${SYNSIGHT_PUBLIC_HEADERS}
 install(TARGETS synsight
   ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
 
-install(TARGETS synsight-cli
-  RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+if(NOT WIN32)
+  install(TARGETS synsight-cli
+    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+endif()
 
 install(FILES
   "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"

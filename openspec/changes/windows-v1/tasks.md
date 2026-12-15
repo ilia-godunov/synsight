@@ -82,7 +82,7 @@ changes it. The table dies with the archive.
   under MSVC; live (slice 4).
 - [ ] 2.3 `make_backend()` dispatch under `_WIN32`. Verify: compiles under MSVC;
   the Linux build is unchanged (Linux CI stays green).
-- [ ] 2.4 Clock platform split (design.md Decision 5, ADR-0019):
+- [x] 2.4 Clock platform split (design.md Decision 5, ADR-0019):
   `src/core/clock.hpp` declares `boottime_now_ns`, `realtime_now_ns`,
   `current_pid`, `current_tid`; `src/core/clock.cpp` keeps the Linux
   definitions (the `getpid`/`gettid` one-liners move out of
@@ -91,6 +91,14 @@ changes it. The table dies with the archive.
   `GetSystemTimePreciseAsFileTime`, `GetCurrentProcessId`,
   `GetCurrentThreadId`. Verify: Linux `scripts/verify.sh` green unchanged —
   the hermetic clock/diagnostics tests pass identically.
+  — Evidence: `scripts/verify.sh` exit 0 (green) with zero test-source
+  changes; `unit.test_clock_anchor` and `unit.test_diagnostics` (the
+  `{mono_ns, wall_ns}` anchor and the pid/tid trace record) plus
+  `unit.test_nfr_invariants` and every other `boottime_now_ns`-using test
+  pass against the moved casts — `current_pid`/`current_tid` in
+  `clock.cpp` return the exact `getpid`/`gettid` expressions, bit-identical
+  record values; clang-tidy ran over all 59 src/include files, exit 0,
+  including the new empty-TU `src/windows10/clock_win32.cpp`.
 
 ## 3. MSVC build + Windows CI
 

@@ -3,6 +3,8 @@
 
 #include <ctime>
 
+#include <unistd.h>
+
 namespace synsight::detail {
 
 namespace {
@@ -28,6 +30,14 @@ std::uint64_t realtime_now_ns() noexcept {
     return 0;
   }
   return timespec_to_ns(ts);
+}
+
+std::int32_t current_pid() noexcept {
+  return static_cast<std::int32_t>(::getpid());
+}
+
+std::uint64_t current_tid() noexcept {
+  return static_cast<std::uint64_t>(static_cast<std::int64_t>(::gettid()));
 }
 
 }  // namespace synsight::detail
