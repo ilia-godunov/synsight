@@ -10,8 +10,9 @@
 
 #include "iphlp_transport.hpp"
 
-#include <iphlpapi.h>
+#include <winsock2.h>
 #include <windows.h>
+#include <iphlpapi.h>
 
 namespace synsight::windows10 {
 
