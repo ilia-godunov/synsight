@@ -145,6 +145,10 @@ jobs:
           if ($stdout.Count -ne 0) {
             throw "monitor: refused command must keep stdout empty; got: $($stdout -join ' | ')"
           }
+          # The runner appends 'exit $LASTEXITCODE' after this script; the
+          # refused CLI exits 3, so reset it or the step fails with exit 1
+          # even though every assertion above passed.
+          $LASTEXITCODE = 0
 
       - name: 'CLI smoke: sync refused (exit 3)'
         shell: pwsh
@@ -159,3 +163,7 @@ jobs:
           if ($stdout.Count -ne 0) {
             throw "sync: refused command must keep stdout empty; got: $($stdout -join ' | ')"
           }
+          # The runner appends 'exit $LASTEXITCODE' after this script; the
+          # refused CLI exits 3, so reset it or the step fails with exit 1
+          # even though every assertion above passed.
+          $LASTEXITCODE = 0
