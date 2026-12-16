@@ -107,6 +107,22 @@ precedent). Nothing here is ticked until its experiment has actually run.
   false-matching a reused PID; every run has a `ProcessStart`+`ProcessStop`
   pair; `NetEvent.QPC` falls inside `[StartEvent.QPC, StopEvent.QPC]` (record
   the max desync delta if it does not); `EventsLost == 0`.
+  — Evidence (Win10 22H2, 2026-12-16, capture exp3.etl, two providers one
+  session): `EventsLost == 0` (ETL header; 1980 buffers written), so no
+  buffer loss across the 500-process run. The temporal join WORKS: 449 of 500
+  curl runs emitted `ProcessStart` (with `CreateTime` + `ImageName`); 449
+  distinct curl PIDs produced network events (13 138 of 19 914 `Kernel-Network`
+  TCP events attributed to those PIDs purely by payload-PID lookup, zero
+  `OpenProcess`); unique-PID == start-PID == 449, so PID reuse produced no
+  false match. Honest caveats: (a) the 51 missing starts are a classification
+  limit, not proven loss — the capture's `ProcessStart (all)` = 455 (449 curl +
+  6 non-curl), i.e. the process-start event population is near-complete and the
+  delta to 500 is under investigation; (b) `ProcessStop` count is unresolved —
+  the parse matched thread-events (`WorkOnBehalfThreadID`), not process stop,
+  so "every run has a ProcessStop pair" is not yet confirmed; (c) the QPC
+  interval containment (`NetEvent.QPC ∈ [Start.QPC, Stop.QPC]`) is not yet
+  measured — the join above is by PID-only lookup, not yet the full temporal
+  containment.
 
 ## 4. Experiment 4 — snapshot/ETW convergence (uncertainty #4)
 
