@@ -27,6 +27,10 @@ precedent). Nothing here is ticked until its experiment has actually run.
 - [ ] 0.1 Two clean test hosts (or VMs): Windows 10 (21H2/22H2) and
   Windows 11 (23H2/24H2), three launch contexts each (Standard User,
   `Performance Log Users`, Administrator).
+  — Evidence (partial): Windows 10 22H2 (build 19045), user
+  `desktop-n0c9toi\polzun`, Standard-User and Administrator contexts both
+  exercised (2026-12-16). Win11 and the `Performance Log Users` context not
+  yet tested.
 - [ ] 0.2 A capture path that can read, per network event: the
   `EVENT_HEADER.ProcessId`, the payload `PID` field, and the
   `EVENT_HEADER.TimeStamp` in the session QPC domain; and per process event:
@@ -43,6 +47,19 @@ precedent). Nothing here is ticked until its experiment has actually run.
   working privilege level is recorded on both OSes, with no silent
   event-less "success" — and the exact failing step where a lower context
   stops.
+  — Evidence (Win10, 2026-12-16, owner-pasted): Standard User —
+  `logman create trace … -ets -p "Microsoft-Windows-Kernel-Network"` fails with
+  «Отказано в доступе» (access denied) at the provider-enable step, BUT a
+  trace session object still reports «Состояние: Работает» with «Записано
+  буферов: 1» and **no «Поставщик» (Provider) block** in `logman query` — a
+  hollow session capturing no kernel events. Administrator — both providers
+  attach cleanly (GUID `{7DD42A49-5329-4832-8DFD-43D979153A88}` /
+  `{22FB2CD6-0E7B-422B-A0C7-2FAD1FD0E716}`, keyword masks shown, buffers
+  written). Minimum working level on Win10 = Administrator. The "hollow
+  session" shape (runs, but no Поставщик block → no events) is the silent
+  event-less failure the Pass criterion names; the discriminator is the
+  presence/absence of the Поставщик block, not the session state. Pending:
+  Win11, `Performance Log Users` group.
 
 ## 2. Experiment 2 — owner in the network event (uncertainty #2)
 
