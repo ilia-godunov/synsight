@@ -18,7 +18,8 @@ authoritative documents are `SPEC.md`, the openspec specs, and the ADRs.
 
 ## The timeline
 
-All dates 2026-12-14. Commits are the durable trace; this is the readable shape.
+All dates 2026-12-14 through 2026-12-16. Commits are the durable trace; this is
+the readable shape.
 
 1. **Inception** — two input documents (`synsight_architecture_review.md`,
    `synsight_cli_proposal.md`), sixteen questions, the split between snapshot
@@ -75,6 +76,66 @@ All dates 2026-12-14. Commits are the durable trace; this is the readable shape.
     grant file capabilities). First run green in ~1m48s. No trigger
     duplication: `push` is scoped to `branches:[main]`, `pull_request` is the
     separate PR gate.
+16. **Role-boundary guardrails** (`182712f`, `c7c3727`) — the 2026-12-15 retro
+    locked two mechanisms after the owner repeatedly caught the orchestrator
+    re-violating the role contract: the **pre-launch split** (orchestrator
+    states run lead / roles-with-lanes / who commits / who pushes before a run
+    spends tokens) and the **two-hands commit hook** (`.githooks/pre-commit`
+    refuses a commit that mixes orchestrator artifacts with role-owned files;
+    `openspec/changes/` is the role side so a checkpoint can stage code with
+    its `tasks.md` ticks). Also: `AGENTS.md` now states the run lead makes the
+    checkpoint commit, not the orchestrator; and the ignored `write()` in
+    `bpf_stream.cpp` close is fixed.
+17. **Windows support reopened — `windows-v1`** (`cf4d30e`, `d4d58fe`) — ADR-0012
+    deferred all Windows code until a Windows environment could run privileged
+    e2e; the owner's NAT-isolated machines met that trigger. ADR-0018 reopens
+    Windows for the snapshot backend (IP Helper), ADR-0019 corrects the clock
+    source (QueryInterruptTime, not QPC). The change is snapshot-first; the ETW
+    stream is deferred to `windows-v2`, gated on an attribution spike.
+18. **windows-v1 slices** — slice 1 IP Helper OWNER_PID table decoders
+    (`75e3614`); slices 2+3 the Windows snapshot backend + clock platform split
+    + MSVC build + Windows CI (`db104ab`); slice 4 the CLI (check/snapshot on
+    Windows, monitor/sync refuse exit 3, CI smoke, docs) (`d0080fe`). En route:
+    the MSVC toolchain (`msvc-dev-cmd` + Ninja), include-order and
+    `mincore.lib` link fixes (`a3b2476`, `9b5da18`, `1370f11`), and the
+    smoke-step YAML colon + `$LASTEXITCODE` fixes (`4dcf209`, `c66d044`).
+19. **Live verification (task 4.3)** — the human-bridge step: the owner ran
+    `check`/`snapshot` at both elevation levels on real Windows machines.
+    Found and fixed a real defect (`6106a4f`: `image_path()` assumed a
+    NULL-sizing contract `QueryFullProcessImageNameW` does not have). The live
+    output then falsified the "unelevated = own-process subset" prediction the
+    docs carried (`87033c7`).
+20. **Behaviour-truth reconciliation** — ADR-0020 (`3cab443`) supersedes
+    ADR-0018's privilege-model wording: the OWNER_PID tables return the full
+    set at both elevation levels, the difference is attribution only. The delta
+    snapshot spec + proposal corrected (`bca36eb`), the stale
+    `docs/building.md` §7 + `src/windows10/` comments aligned (`cc6ba56`), and
+    tasks 2.1–2.3 ticked with the slice-3/live-4.3 evidence.
+21. **Dual-stack settled** (`1d21d2b`) — a dedicated live test (dual-mode
+    listener on `[::]` + IPv4 client) showed the established connection appears
+    in its native family only and the `0.0.0.0`/`::` listen pair is legitimate:
+    no cross-table dedup rule needed, the code stayed as it was.
+22. **Release v0.2.0** (`6c61390`, `51667bc`) — Windows pre-release with
+    `synsight-cli.exe` + `synsight.lib` built under MSVC Release; the Windows CI
+    job gained a Release configure/build and uploads both artifacts. Tag
+    `v0.2.0` published; Linux release unchanged (v0.1.2 remains the Linux
+    binary).
+23. **windows-v1 archive** (`87b6c31`, `19f3613`, `dd6fd35`) — the reviewer
+    gate passed (four doc-level findings, none blocking; dispositioned in
+    `lessons-learned.md`); the `§6.2` cross-reference fixed to `§7`; the change
+    archived with the snapshot (+2) and cli (+1) Windows requirements promoted
+    to `openspec/specs/`. Two stale decision-number comments fixed post-archive
+    (`1918b96`).
+24. **windows-attribution-spike** (`68735b8`) — the gate for `windows-v2`,
+    formalised as a research change (`skip_specs`): four live ETW experiments
+    (privilege floor, payload-PID, temporal join, snapshot/ETW convergence) with
+    the owner's PoC review preserved verbatim as `reference/etw-poc-review.md`.
+    Elevated execution accepted as the stream posture (owner, 2026-12-16).
+25. **Source documents preserved** (`072d34e`) — the two input documents that
+    started the project (`synsight_architecture_review.md` v2.0,
+    `synsight_cli_proposal.md`) were recovered from the session history and
+    committed verbatim under `docs/source/` as frozen design input, closing the
+    "customer document lived only in the cache" gap.
 
 ## Where the live documents are
 
