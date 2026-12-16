@@ -84,6 +84,20 @@ precedent). Nothing here is ticked until its experiment has actually run.
   segment, size=0), contradicting "failed attempts invisible without the
   TCPIP provider". Still open within #2: the Opcode distribution
   (connect/send/disconnect) and whether disconnect carries PID=0; IPv6.
+  — Opcode distribution resolved (2026-12-16): `KERNEL_NETWORK_TASK_TCPIP`
+  carries the full lifecycle in the Opcode field — `Connection attempted`
+  (SYN_SENT), `Connection accepted`, `Data sent`, `Data received`,
+  `Disconnect issued`, `Reconnect attempted` — and **every opcode carries a
+  non-zero payload PID**, including `Disconnect issued` (PID 20096 = our
+  failed curl, 1204, 24452, …). `KERNEL_NETWORK_TASK_UDPIP` likewise carries
+  PID on `Data sent/received over UDP`. This **refutes the reference doc's
+  hypothesis that disconnect carries PID=0 and needs tuple-correlation with
+  the open** for the normal process-initiated case: one provider covers the
+  whole lifecycle with an owner on every event. Remaining honest gaps: (a)
+  the "socket outlives its process" edge (reference: PID may be 0/system if
+  the socket lived past process exit) is NOT exercised by normal
+  disconnects — it is experiment 3's territory; (b) IPv6 — this capture was
+  all IPv4.
 
 ## 3. Experiment 3 — short-lived processes and the temporal join (uncertainty #3)
 
