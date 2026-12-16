@@ -72,6 +72,18 @@ precedent). Nothing here is ticked until its experiment has actually run.
   failed TCP attempt reaches `Kernel-Network` at all, and whether
   `Microsoft-Windows-TCPIP` carries it instead (this decides the SYN_SENT
   scope question, decision matrix outcome 2).
+  — Evidence (Win10 22H2, 2026-12-16, owner-pasted, capture exp2.etl):
+  payload `PID` present, non-zero, and correctly identifying the initiator —
+  `nslookup.exe` → `1.1.1.1:53` = PID 23076; failed `curl` → `192.0.2.1:81` =
+  PID 20096 (the SYN attempt IS captured despite the host never answering).
+  Two corrections to the reference doc's hypotheses: (a) the events are
+  `KERNEL_NETWORK_TASK_TCPIP` / `KERNEL_NETWORK_TASK_UDPIP` (data-plane
+  per-segment/per-packet), NOT `TcpIpConnect`/`TcpIpDisconnect`/`UdpIpSend` —
+  the connect/send/disconnect distinction is in the Opcode field, not the
+  task name; (b) a failed TCP attempt does reach `Kernel-Network` (SYN
+  segment, size=0), contradicting "failed attempts invisible without the
+  TCPIP provider". Still open within #2: the Opcode distribution
+  (connect/send/disconnect) and whether disconnect carries PID=0; IPv6.
 
 ## 3. Experiment 3 — short-lived processes and the temporal join (uncertainty #3)
 
