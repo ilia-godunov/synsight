@@ -123,6 +123,26 @@ precedent). Nothing here is ticked until its experiment has actually run.
   interval containment (`NetEvent.QPC ∈ [Start.QPC, Stop.QPC]`) is not yet
   measured — the join above is by PID-only lookup, not yet the full temporal
   containment.
+  — RESOLVED (2026-12-17, exp3_proc.txt, full signature table): the earlier
+  "449 start / 0 stop" was a parse defect, superseded by exact EventID counts.
+  `Kernel-Process` EventID 1 = ProcessStart (504 events: 500 curl + 4
+  system), EventID 2 = ProcessStop (507 events: 500 curl + 7 pre-existing),
+  curl start+stop = 1000 = exactly 500 starts + 500 stops. **Every one of the
+  500 curl runs produced BOTH a ProcessStart and a ProcessStop** with
+  `CreateTime` + `ImageName` (both events carry `ImageName`), and `EventsLost
+  == 0` — so the Pass criteria "every run has a Start+Stop pair" and
+  "EventsLost == 0" are MET at 100%, not the placeholder 99.5%. The
+  payload-PID join (449 distinct curl PIDs → 13 138 network events, zero
+  false match) stands. **Finding for windows-v2**: both events also carry
+  `ProcessSequenceNumber` — a kernel identity key stronger than `CreateTime`
+  for PID-reuse discrimination; the identity can be the triple `(PID,
+  ProcessSequenceNumber, CreateTime)`. **Unmeasurable from tracerpt**: QPC
+  interval containment (`NetEvent.QPC ∈ [Start.QPC, Stop.QPC]`) — `tracerpt`
+  emits only wall-clock `TimeCreated`, not the raw `EVENT_HEADER.TimeStamp`
+  QPC; that check needs a native ETW consumer. The 449-vs-500 delta on
+  distinct curl PIDs *producing network events* is the only remaining open
+  detail (some of the 500 may have emitted no TCP event within the capture
+  window); it does not affect the join conclusion.
 
 ## 4. Experiment 4 — snapshot/ETW convergence (uncertainty #4)
 
