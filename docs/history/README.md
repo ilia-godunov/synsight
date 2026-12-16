@@ -21,8 +21,9 @@ authoritative documents are `SPEC.md`, the openspec specs, and the ADRs.
 All dates 2026-12-14 through 2026-12-16. Commits are the durable trace; this is
 the readable shape.
 
-1. **Inception** — two input documents (`synsight_architecture_review.md`,
-   `synsight_cli_proposal.md`), sixteen questions, the split between snapshot
+1. **Inception** — two input documents ([`synsight_architecture_review.md`](../source/synsight_architecture_review.md),
+   [`synsight_cli_proposal.md`](../source/synsight_cli_proposal.md)), sixteen
+   questions, the split between snapshot
    (unprivileged) and stream (eBPF), the clock and stop-contract decisions.
    Produced `SPEC.md` SS-1..SS-18, ADRs 0001–0013, the economics forecast
    (`a1b1725`).
