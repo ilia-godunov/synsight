@@ -176,10 +176,20 @@ precedent). Nothing here is ticked until its experiment has actually run.
 
 ## 5. Findings record and decision
 
-- [ ] 5.1 Write the findings record: each experiment's result against its Pass
+- [x] 5.1 Write the findings record: each experiment's result against its Pass
   criterion (thresholds are placeholders pending owner confirmation — proposal
   Open Questions), the design.md honesty-marker table resolved per hypothesis
   (confirmed / refuted / corrective), and the §6 decision-matrix outcome
   (1 achievable-with-caveats / 2 re-scope / 3 not-achievable). This is the
   spike's only output and the input to the `windows-v2` proposal — or to the
   scope decision returned to the owner.
+  — Evidence: `reference/findings.md` (this change). Verdict = outcome 1
+  (achievable with caveats): windows-v2 GO, elevated execution accepted, one
+  provider covers the full lifecycle with owner PID on every event, temporal
+  join confirmed, `(PID, CreateTime)` bit-identical convergence. Five
+  corrections to the reference doc recorded (event names, failed attempts
+  visible, disconnect carries PID, ProcessSequenceNumber, raw-100ns CreateTime
+  converges). Residuals carried to windows-v2: QPC interval + tombstone
+  (native consumer), IPv6, Performance Log Users group, Win11, the
+  socket-outlives-process edge. Decisive exp-4 script preserved as
+  `reference/exp4_complete.ps1`.
