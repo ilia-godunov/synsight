@@ -73,19 +73,19 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   ((delta%qpf)·1e9)/qpf`), not a `__int128` fixture path — QA's review caught
   the original `__int128` test reference as a Windows CI compile break (the
   test is registered on both hosts), fixed before the checkpoint commit.
-- [x] 1.3 Process-event decoder: `Kernel-Process` EventID 1/2 → `ProcessID`,
+- [ ] 1.3 Process-event decoder: `Kernel-Process` EventID 1/2 → `ProcessID`,
   `ProcessSequenceNumber`, `CreateTime`, `ImageName`. Verify: unit test on
-  Linux against byte fixtures, both event ids.
-  — Evidence: `unit.test_etw_process_parse` green in verify.sh: EventID 1 and
-  2 fixtures, LE pid, `CreateTime` as the raw 100 ns FILETIME (the spike's
-  `134419407443151548` asserted exactly), `ProcessSequenceNumber` extracted on
-  both events, `ImageName` UTF-16LE → UTF-8 (BMP + surrogate pair, via the
-  existing `utf16le_to_utf8`), truncation / malformed tail / unknown event id
-  → no record. Recorded, not silently dropped: the tail layout (the
-  UnicodeString length prefix, SID blob shape, field order, and the
-  `ProcessSequenceNumber` position/type) is manifest-specified but unpinned
-  by any live capture in this repo — marked `UNPINNED` in the code, pinned by
-  the slice-4 live fixture (design Decision 6's posture).
+  Linux against byte fixtures, both event ids. FALSIFIED BY 4.3 TDH SCHEMA:
+  the hand-coded offsets are wrong (PSN sits at offset 4 in the versions that
+  carry it, not the trailing tail; ImageName is AnsiString on ProcessStop, not
+  UTF-16); the task re-opens and is rebuilt on the TDH-plan path (Decision 3/4).
+  — Evidence (SUPERSEDED — falsified by the runtime TDH schema dump): the
+  prior `unit.test_etw_process_parse` green was against hand-coded offsets
+  that do not match the real manifest: PSN is version-dependent (present only
+  in ProcessStart Ver 3 and ProcessStop Ver 2, at index 1/offset 4, UInt64),
+  and ImageName is UnicodeString on Start vs AnsiString on Stop. The tick is
+  withdrawn; 1.3 re-opens and is re-ticked when the decoder is rebuilt on the
+  TDH-schema-compiled plan (design.md Decision 3/4, corrected 2026-12-17).
 
 ## 2. Connection state machine + process cache (`src/windows10/`, `tests/unit/`)
 
