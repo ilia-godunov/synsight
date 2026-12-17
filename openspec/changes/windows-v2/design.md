@@ -50,7 +50,10 @@ as facts: the events are `KERNEL_NETWORK_TASK_TCPIP` / `KERNEL_NETWORK_TASK_UDPI
 (data-plane, per-segment — the distinction is the `Opcode` field, not the task
 name); failed attempts ARE visible in `Kernel-Network`; `Disconnect issued`
 carries a non-zero PID for the normal case; `ProcessSequenceNumber` is present
-on both `ProcessStart` and `ProcessStop`; `CreateTime` is already the raw
+on both `ProcessStart` and `ProcessStop` on Win10 22H2 — the runtime TDH dump
+shows presence is version-dependent, and this platform emits the PSN-bearing
+versions (Start Ver 3, Stop Ver 2): a runtime fact, not a manifest guarantee
+(Decision 4); `CreateTime` is already the raw
 100 ns FILETIME, which falsifies the windows-v1 Decision 4 rationale
 parenthetical (the 10 ms `ProcessInstanceId` quantisation is unaffected — it
 is a downstream normalisation, not a convergence requirement).
@@ -423,23 +426,71 @@ not declared publicly — so the seed declares a private
 32, `ImageName` at 56, `UniqueProcessId` at 80) pinned by `static_assert`: a
 layout surprise fails the build instead of reading the wrong bytes.
 Ordering: providers are enabled **before** the seed; a process born in the
-gap appears twice (its `ProcessStart` event and the seed row) and the
-`(PID, ProcessSequenceNumber, CreateTime)` key dedups it; a process that died
+gap appears twice (its `ProcessStart` event and the seed row) and the key
+below — `(PID, CreateTime)`, plus the sequence number when the event's
+version carries one — dedups it; a process that died
 in the gap is covered by the cache-on-stop rule below. Seeded entries have no
 `ProcessStart` event, so their lifetime's lower bound is the session start;
 the upper bound is their `ProcessStop`, if one arrives.
 
-**Maintenance.** `Kernel-Process` EventID 1 (`ProcessStart`) and EventID 2
-(`ProcessStop`), fields `ProcessID`, `ProcessSequenceNumber`, `CreateTime`,
-`ImageName` — spike-verified present on every event (500/500 start+stop
-pairs, `EventsLost == 0`). The key is the triple `(PID,
-ProcessSequenceNumber, CreateTime)` (findings, correction 4): PID keys the
-lookup, the sequence number and creation time disambiguate reuse. PID reuse:
-a new `ProcessStart` replaces the live instance; the old instance is retained
+**Maintenance and the process decoder.** `Kernel-Process` EventID 1
+(`ProcessStart`) and EventID 2 (`ProcessStop`) are decoded by the same
+TDH-schema-compiled `EventLayoutPlan` mechanism as the network events
+(Decision 3), keyed `(ProviderGuid, EventId, Version, Is64Bit)`. The
+hand-coded fixed-offset process decoder is falsified by the runtime dump
+exactly as the network decoder was — the same class of error: it reads
+`ProcessSequenceNumber` from a trailing tail after
+`ImageName → UserSID → CommandLine`, but the dump places PSN at **index 1
+(offset 4, `UInt64`)** on the versions that carry it, and no `UserSID` or
+`CommandLine` field exists in any enumerated template; it assumes a UTF-16LE
+`ImageName` on both events, but `ProcessStop` is `InType=2` (`AnsiString`)
+on every version; it has no notion of versions, and its fixed offsets drift
+the same way (`ProcessStop`'s `ReadOperationCount` is `UInt32` on the wire,
+not the 8-byte field the hand-coded layout assumed). The plan executes the
+dump's per-`(EventId, Version)` layouts
+(`reference/kernel-network-process-tdh-schema.txt`, the runtime TDH ground
+truth for both providers) instead:
+
+- `ProcessStart` (Id 1, Task 1, Opcode 1): Ver 0 — `ProcessID, CreateTime,
+  ParentProcessID, SessionID, ImageName`; Ver 1 — `+ Flags`; Ver 2 — `+
+  ImageChecksum, TimeDateStamp, PackageFullName, PackageRelativeAppId`;
+  Ver 3 — `ProcessID, ProcessSequenceNumber(UInt64), CreateTime,
+  ParentProcessID, ParentProcessSequenceNumber(UInt64), SessionID, Flags,
+  ProcessTokenElevationType, ProcessTokenIsElevated, MandatoryLabel(SID),
+  ImageName, ImageChecksum, TimeDateStamp, PackageFullName,
+  PackageRelativeAppId`. PSN is present **only** in Ver 3.
+- `ProcessStop` (Id 2, Task 2, Opcode 2): Ver 0 — `ProcessID, CreateTime,
+  ExitTime, ExitCode, TokenElevationType, HandleCount, CommitCharge,
+  CommitPeak, ImageName`; Ver 1 — `+ CPUCycleCount, Read/WriteOperationCount,
+  Read/WriteTransferKiloBytes, HardFaultCount`; Ver 2 — `ProcessID,
+  ProcessSequenceNumber(UInt64), CreateTime, …`. PSN is present **only** in
+  Ver 2.
+- `ImageName` is read per its runtime type — `InType=1` (`UnicodeString`,
+  UTF-16LE) on `ProcessStart`, `InType=2` (`AnsiString`) on `ProcessStop` —
+  never a fixed UTF-16 assumption. `MandatoryLabel` (`InType=19`, the `SID`
+  kind, variable length) exists only in the PSN-bearing Start version
+  (Ver 3).
+
+The spike's "present on every event" (500/500 start+stop pairs,
+`EventsLost == 0`) is a Win10 22H2 runtime fact: that platform emits the
+PSN-bearing versions (Start Ver 3, Stop Ver 2). The plan compiler reads PSN
+presence from the runtime schema, never assumes it; the cache treats an
+absent PSN as unknown (0).
+
+**The key.** `(PID, ProcessSequenceNumber, CreateTime)` when the event's
+version carries a PSN (findings, correction 4): PID keys the lookup into the
+candidate list, the sequence number and creation time disambiguate reuse. On
+versions without PSN (Start Ver 0/1/2, Stop Ver 0/1) the cache falls back to
+`(PID, CreateTime)`, with the caveat that PID reuse within the tombstone
+window is then indistinguishable — `CreateTime` alone must disambiguate.
+Network events carry no PSN on any version, so the join below is containment
+alone in both cases; PSN only discriminates cache candidates. PID reuse: a
+new `ProcessStart` replaces the live instance; the old instance is retained
 only while its tombstone is active, so a PID maps to a small candidate list
 (usually one entry). A `ProcessStop` for an unknown PID still inserts a
-tombstone entry — `ProcessStop` carries `CreateTime` and `ImageName`, so
-late-arriving network events of that process can still join and attribute.
+tombstone entry — `ProcessStop` carries `CreateTime` and `ImageName` on every
+version, so late-arriving network events of that process can still join and
+attribute.
 
 **The temporal join.** A network event `(PID p, QPC t)` looks up the
 candidates for p and selects the instance whose lifetime contains t:
@@ -566,11 +617,15 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   includes the family, and the direction rule is family-independent. What
   remains unverified on this platform: (i) whether `Reconnect attempted`
   (manifest 16) is ever **emitted** — no capture has observed it — and (ii)
-  the Kernel-Process templates' semantics: they contain `win:Pointer` fields
-  (width per `EVENT_HEADER_FLAG_64_BIT_HEADER`) and variable-length fields
-  (`UnicodeString`/`AnsiString`/`SID`); TDH names and sizes those fields,
-  and the live verification measures what the parser reads from them. Both
-  stay live-bridge items (4.3/4.4), not design blockers.
+  the Kernel-Process templates' **runtime** behaviour: the layouts themselves
+  are now pinned by the committed runtime TDH dump
+  (`reference/kernel-network-process-tdh-schema.txt` — Decision 4 records the
+  Start/Stop per-version field sets), so the residual is which
+  `(EventId, Version)` pairs a host actually emits (PSN presence in practice
+  — 22H2 emits the PSN-bearing Start Ver 3 / Stop Ver 2) and what the parser
+  reads from the `Pointer`/variable-length fields; the live verification
+  measures those. Both stay live-bridge items (4.3/4.4), not design
+  blockers.
 - **Tombstone sizing — measured, not assumed** (above).
 - **`Performance Log Users` and Windows 11 — carried as residuals.** Untested
   in the spike; the verified floor is Administrator on Win10 22H2. The
@@ -601,9 +656,12 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   a fixed cadence.
 - **[Risk] PID reuse inside the candidate window** could attribute a late
   network event to the wrong instance.
-  → The containment test plus the `(PID, ProcessSequenceNumber, CreateTime)`
-  key is the discrimination the spike verified in reduced form; the full
-  form is the containment measurement itself.
+  → On PSN-bearing versions the containment test plus the
+  `(PID, ProcessSequenceNumber, CreateTime)` key is the discrimination the
+  spike verified in reduced form; on versions without PSN the key degrades to
+  `(PID, CreateTime)` and reuse within the tombstone window is
+  indistinguishable (`CreateTime` alone discriminates). The full form is the
+  containment measurement itself.
 - **[Risk] Bounded-table eviction vs always-close.** Evicting a closed entry
   under pressure can drop a later duplicate close.
   → Recorded trade-off (Decision 3): the guarantee holds for every entry the
@@ -657,4 +715,5 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   committed reference manifest, with `TdhGetManifestEventInformation` /
   `TdhGetEventInformation` as the runtime source. The remaining live-bridge
   items: `Reconnect attempted` (16) emission (never observed) and the
-  Kernel-Process templates' pointer/variable-length semantics (Decision 6).
+  Kernel-Process emitted-version behaviour plus the pointer/variable-length
+  field values (the layouts themselves are dump-pinned — Decisions 4 and 6).

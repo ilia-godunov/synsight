@@ -107,7 +107,8 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   oldest-first, then never-established, then oldest active) with all three
   eviction counters asserted.
 - [x] 2.2 Process cache + temporal join (design.md Decision 4): key
-  `(PID, ProcessSequenceNumber, CreateTime)`, seed entries (session-start lower
+  `(PID, ProcessSequenceNumber, CreateTime)` where the event's version carries
+  PSN, else `(PID, CreateTime)` fallback; seed entries (session-start lower
   bound), `Start.QPC ≤ t ≤ Stop.QPC` containment, PID-reuse candidate list,
   tombstone with provisional 15 s `W` + reaping. Verify: unit test on Linux
   with injected QPC clocks — reuse distinguished, short-lived attributed, late
