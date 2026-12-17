@@ -215,10 +215,13 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   `src/windows10/` sources split pure (Linux-tested) vs transport
   (Windows-only), mirroring windows-v1. Verify: `windows-latest` configure +
   build green; the existing Windows CI smoke steps still green.
-  — Evidence: Windows CI run 50117066724 green — windows-latest configure +
-  build (MSVC + Ninja) green, the existing CLI smoke steps (check/snapshot,
-  monitor/sync refused exit 3) still green, both artifacts
-  (`synsight-cli-windows`, `synsight-lib-windows`) uploaded.
+  — Evidence: Windows CI run 50184335324 green — windows-latest configure +
+  build (MSVC + Ninja) green on the current graph (incl. the later
+  `tdh_schema_compiler.cpp` TU and the `tdh` link added under `WIN32`),
+  the existing CLI smoke steps (check/snapshot, monitor/sync refused
+  exit 3) still green, both artifacts (`synsight-cli-windows`,
+  `synsight-lib-windows`) uploaded. (Supersedes run 50117066724, which
+  predates the TDH graph change and no longer covers this task's build.)
 
 ## 4. CLI, live, docs
 
