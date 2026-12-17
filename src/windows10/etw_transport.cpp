@@ -169,6 +169,35 @@ ULONG CALLBACK resume_power_callback(PVOID context, ULONG /*type*/,
   return ERROR_SUCCESS;
 }
 
+// The public winternl.h SYSTEM_PROCESS_INFORMATION is a reserved-bytes stub
+// (BYTE Reserved1[48] where the real struct keeps WorkingSetPrivateSize
+// through KernelTime), so it has no CreateTime member. The real layout — the
+// one NtQuerySystemInformation(SystemProcessInformation) writes, stable since
+// XP — declares the fields below; the seed needs only the head through
+// UniqueProcessId (CreateTime is design.md Decision 4's EPROCESS.CreateTime
+// source). The static_asserts pin the x64 offsets so a layout surprise fails
+// the build instead of reading the wrong bytes.
+struct SystemProcessInfoHead {
+  ULONG next_entry_offset;
+  ULONG number_of_threads;
+  ULONGLONG working_set_private_size;
+  ULONG hard_fault_count;
+  ULONG number_of_threads_high_watermark;
+  ULONGLONG cycle_time;
+  LARGE_INTEGER create_time;
+  LARGE_INTEGER user_time;
+  LARGE_INTEGER kernel_time;
+  UNICODE_STRING image_name;
+  KPRIORITY base_priority;
+  HANDLE unique_process_id;
+};
+static_assert(offsetof(SystemProcessInfoHead, create_time) == 32,
+              "CreateTime must sit at byte 32 (x64 SystemProcessInformation)");
+static_assert(offsetof(SystemProcessInfoHead, image_name) == 56,
+              "ImageName must sit at byte 56 (x64 SystemProcessInformation)");
+static_assert(offsetof(SystemProcessInfoHead, unique_process_id) == 80,
+              "UniqueProcessId must sit at byte 80 (x64 SystemProcessInformation)");
+
 }  // namespace
 
 // --- Free functions ----------------------------------------------------------
@@ -247,36 +276,36 @@ std::optional<std::size_t> seed_system_processes(EtwPipeline& pipeline) {
   std::size_t seeded = 0;
   std::size_t offset = 0;
   for (;;) {
-    if (offset + sizeof(SYSTEM_PROCESS_INFORMATION) > buffer.size()) {
+    if (offset + sizeof(SystemProcessInfoHead) > buffer.size()) {
       break;
     }
     const auto* info =
-        reinterpret_cast<const SYSTEM_PROCESS_INFORMATION*>(base + offset);
+        reinterpret_cast<const SystemProcessInfoHead*>(base + offset);
     std::string image_name;
-    if (info->ImageName.Buffer != nullptr && info->ImageName.Length > 0) {
+    if (info->image_name.Buffer != nullptr && info->image_name.Length > 0) {
       const auto* text_begin =
-          reinterpret_cast<const std::uint8_t*>(info->ImageName.Buffer);
-      const std::size_t text_bytes = info->ImageName.Length;
+          reinterpret_cast<const std::uint8_t*>(info->image_name.Buffer);
+      const std::size_t text_bytes = info->image_name.Length;
       if (text_begin >= base && text_begin <= end &&
           text_bytes <= static_cast<std::size_t>(end - text_begin)) {
         const auto* units =
-            reinterpret_cast<const std::uint16_t*>(info->ImageName.Buffer);
+            reinterpret_cast<const std::uint16_t*>(info->image_name.Buffer);
         image_name = utf16le_to_utf8(
             std::span<const std::uint16_t>(units, text_bytes / 2));
       }
     }
     const auto pid = static_cast<std::int32_t>(
-        reinterpret_cast<std::uintptr_t>(info->UniqueProcessId));
+        reinterpret_cast<std::uintptr_t>(info->unique_process_id));
     const std::uint64_t create_time =
-        static_cast<std::uint64_t>(info->CreateTime.QuadPart);
+        static_cast<std::uint64_t>(info->create_time.QuadPart);
     if (create_time != 0) {
       pipeline.seed_process(pid, create_time, std::move(image_name));
       ++seeded;
     }
-    if (info->NextEntryOffset == 0) {
+    if (info->next_entry_offset == 0) {
       break;
     }
-    const std::size_t next_offset = offset + info->NextEntryOffset;
+    const std::size_t next_offset = offset + info->next_entry_offset;
     if (next_offset <= offset || next_offset >= buffer.size()) {
       break;
     }
