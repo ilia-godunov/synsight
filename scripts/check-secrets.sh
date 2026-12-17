@@ -33,6 +33,12 @@
 # is not reported. .git/ is never scanned because only `git ls-files`
 # output is walked.
 #
+#   openspec/changes/windows-v2/reference/  ETW ground-truth reference
+#     data (manifest XML, TDH schema dump, raw UserData hex fixtures).
+#     Long CamelCase ETW manifest symbol identifiers trip the high-entropy
+#     rule; they are provider symbol names, not secrets. The trade-off is
+#     explicit: a real secret committed under these paths is not reported.
+#
 # Dependencies: POSIX sh, git, awk, mktemp. Nothing else.
 
 set -u
@@ -73,19 +79,27 @@ esac
 # ---- allowlist ----------------------------------------------------------
 # One source of truth, used by both the shell allowed() below (file mode)
 # and the diff extraction awk (diff modes), via the ALLOW_* variables.
-# Entries are repo-relative. Only the scanner and its self-test are
-# excluded: they contain the detector's pattern literals and the fake test
-# key, so scanned as-is they flag their own source. The trade-off is
-# explicit — a real secret committed in one of these two files is not
-# reported. Everything else is scanned, docs/ included: a stale key pasted
-# into documentation must be caught like any other.
-ALLOW_PREFIX=''
+# Entries are repo-relative. Only the scanner and its self-test (exact
+# entries) and the ETW reference directory (a prefix entry, matching the
+# directory with its trailing slash) are excluded: the first two contain
+# the detector's pattern literals and the fake test key, so scanned as-is
+# they flag their own source; the reference directory holds ETW
+# ground-truth data (manifest XML, TDH schema dump, raw UserData hex
+# fixtures) whose long CamelCase ETW manifest symbol identifiers trip the
+# high-entropy rule but are symbol names, not secrets. The trade-off is
+# explicit — a real secret committed under these paths is not reported.
+# Everything else is scanned, docs/ included: a stale key pasted into
+# documentation must be caught like any other.
+ALLOW_PREFIX='openspec/changes/windows-v2/reference/'
 ALLOW_EXACT='scripts/check-secrets.sh tests/scripts/check-secrets.sh'
 
 allowed() {
     # $1 = repo-relative path; 0 when scanning must be skipped
     for w in $ALLOW_EXACT; do
         case $1 in "$w") return 0 ;; esac
+    done
+    for w in $ALLOW_PREFIX; do
+        case $1 in "$w"*) return 0 ;; esac
     done
     return 1
 }
