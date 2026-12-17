@@ -145,11 +145,22 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   session clock, `EventRecordCallback` → decoders → state machine/cache →
   pending deque. Verify: compiles under MSVC; `start_stream`/`stop_stream`
   lifecycle correct on the Windows CI smoke (slice-4 live is the real gate).
-- [ ] 3.2 `Windows10Backend::start_stream`/`stop_stream` replace the
+  — Evidence (partial): the MSVC compile half is proven — Windows CI run
+  50117066724 green, the _WIN32 TUs (`etw_transport`, `etw_stream_source`)
+  compile under MSVC after the seed-path fix 1748d11. The
+  `start_stream`/`stop_stream` lifecycle smoke does not exist until task 4.1
+  adds the elevated-monitor step; 3.1 stays open pending that smoke.
+- [x] 3.2 `Windows10Backend::start_stream`/`stop_stream` replace the
   `InsufficientPrivileges` stub; unelevated path keeps that convention via
   `EnableTraceEx2` failure with the hollow-session guard (design.md Decision 5).
   `EventsLost` → `dropped_os_buffer()` + attempt-table flush. Verify: compiles
   under MSVC; Linux build unchanged (CI green).
+  — Evidence: Windows CI run 50117066724 green — the _WIN32 TUs compile under
+  MSVC after the seed-path fix 1748d11, and the Linux job (scripts/verify.sh)
+  is green, proving the Linux build unchanged. The unelevated path and
+  EventsLost wiring are code-inspected by QA (every `EnableTraceEx2` failure
+  stops the session before returning `InsufficientPrivileges` — the
+  hollow-session guard, Decision 5); their live behaviour is slice-4's gate.
 - [x] 3.3 The 1 s housekeeping timer (tombstone reaping + clock re-anchor +
   resume re-anchor via `PowerSettingRegisterNotification`). Verify: compiles
   under MSVC; the pure housekeeping logic unit-tested where separable.
@@ -173,10 +184,15 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   verify.sh green: 34/34 tests, clang-tidy naming gate over every src/
   include file (the new Windows-only TUs are empty TUs on Linux, the
   clock_win32.cpp precedent), openspec validate 10/10.
-- [ ] 3.4 CMake: new Windows-only TUs gated under `WIN32`, `advapi32` linked;
+- [x] 3.4 CMake: new Windows-only TUs gated under `WIN32`, `advapi32` +
+  `powrprof` linked (powrprof for `PowerSettingRegisterNotification`);
   `src/windows10/` sources split pure (Linux-tested) vs transport
   (Windows-only), mirroring windows-v1. Verify: `windows-latest` configure +
   build green; the existing Windows CI smoke steps still green.
+  — Evidence: Windows CI run 50117066724 green — windows-latest configure +
+  build (MSVC + Ninja) green, the existing CLI smoke steps (check/snapshot,
+  monitor/sync refused exit 3) still green, both artifacts
+  (`synsight-cli-windows`, `synsight-lib-windows`) uploaded.
 
 ## 4. CLI, live, docs
 
