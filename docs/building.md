@@ -201,10 +201,16 @@ record's consistency (`supported` true with no `reason`, or false with
 stream record says supported (the hosted runner is elevated) — asserting exit
 0 and the start note — and otherwise assert the unelevated refusal (exit 3,
 stderr naming the stream, stdout empty). When the runner is elevated, a
-best-effort `runas /trustlevel:0x20000` step additionally exercises `check
---json` and `monitor --duration 1` under a filtered (unelevated) token and
-asserts the refusal; a failed runas launch is a warning, not a gate. When
-green, the job proves that the platform-free core, the pure IP Helper/ETW
+best-effort `runas /trustlevel:0x20000` step probes `check --json` under the
+restricted token. `runas` cannot de-elevate UAC on GitHub-hosted runners (the
+child token stays elevated), so the step skips with a warning naming that
+limitation. The unelevated refusal assertions — `check --json` stream
+`supported=false` with `reason=InsufficientPrivileges`, and `monitor
+--duration 1` exiting 3 with empty stdout and stderr naming the stream — run
+only if the probe reports a genuinely unelevated token; the unelevated exit-3
+behaviour is verified live in task 4.3, not CI. A failed or unmeasurable runas
+probe is a warning, not a gate.
+When green, the job proves that the platform-free core, the pure IP Helper/ETW
 parsers and the CLI compile under MSVC, that the platform-independent
 hermetic tests pass, and that the CLI's Windows command contract holds at the
 runner's elevation. It does **not** prove live Win32 API behaviour — IP Helper
