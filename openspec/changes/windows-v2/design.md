@@ -214,8 +214,8 @@ handshake completing). The spike verified the payload carries `PID`, `saddr`,
 **Options weighed.**
 
 - **(a) Attempt-annotated: an accept is outbound iff a prior
-  `Connection attempted` (or `Reconnect attempted`) with the same four-tuple
-  and payload PID is recorded in the state machine's table.** Deterministic,
+  `Connection attempted` with the same four-tuple and payload PID is recorded
+  in the state machine's table.** Deterministic,
   uses only spike-verified payload facts, and matches the Linux semantics:
   the Linux backend reports only transitions it observes from the attempt
   onward (the BPF state-change hook), so an established connection whose
@@ -234,7 +234,10 @@ handshake completing). The spike verified the payload carries `PID`, `saddr`,
 **Chosen: (a).** The rule, stated precisely: an accept is outbound iff the
 attempt table holds an entry with the same key `(local addr, local port,
 remote addr, remote port, PID)` whose most recent `Attempt` precedes it and
-whose lifecycle is still open. Inbound connections therefore produce no
+whose lifecycle is still open. The rule names no `Reconnect attempted`
+opcode: the live captures showed a reconnect re-emits `Connection attempted`,
+and `Reconnect attempted` was never observed on this platform (Decision 3
+records it as unverified surface). Inbound connections therefore produce no
 record at all: their accepts find no attempt and are dropped, which is the
 spec's own outcome ("outside the scope … not reported as an outbound
 event").
@@ -252,18 +255,32 @@ a lost attempt makes annotation unreliable in exactly this direction
 
 ### 3. The connection state machine
 
-**Opcode → `BackendRecord` map** (all `KERNEL_NETWORK_TASK_TCPIP` unless
-noted):
+**Opcode → `BackendRecord` map.** The task and opcode numbers are
+live-verified (the slice-4 capture, Win10 22H2 build 19045: the
+Kernel-Network manifest plus `logman`/`tracerpt` named and `-lr` renders over
+the HTTPS, explicit connect+close, RST+reconnect and UDP captures, matched
+by payload signature and event counts). `KERNEL_NETWORK_TASK_TCPIP` is task
+10, `KERNEL_NETWORK_TASK_UDPIP` is task 11; the TCP rows below are task 10
+and the UDP rows task 11.
 
 | Opcode | Record | Notes |
 | --- | --- | --- |
-| `Connection attempted` | `TcpTransition{Attempt}` | Every occurrence — a failed attempt is reported as the attempt and nothing more (`tcp-events` "Failed attempt": no establishment follows). Projected `TcpState::SynSent`. |
-| `Reconnect attempted` | `TcpTransition{Attempt}` | A retry is a further attempt, not a re-report of the old one; resets the lifecycle (below). Projected `SynSent`. |
-| `Connection accepted` | `TcpTransition{Established}` | Only when attempt-annotated (Decision 2) and not yet reported in the current lifecycle. Projected `Established`. |
-| `Disconnect issued` | `TcpTransition{Close}` | Always reported, even after a prior close (no dedup flag). Projected `Closed`. |
-| `Data sent` / `Data received` (TCP) | — | Consumed; no lifecycle transition. |
-| UDP `Data sent over UDP` | `UdpDatagram` | One record per event; the core aggregates flows (udp-flows). Projected `TcpState::Unknown` (the Linux projection). |
-| UDP `Data received over UDP` | — | Consumed; see the brief-vs-spec note in the report: `udp-flows` is outbound-only and the Linux backend emits only the send path. |
+| `Connection attempted` (12) | `TcpTransition{Attempt}` | Every occurrence — a failed attempt is reported as the attempt and nothing more (`tcp-events` "Failed attempt": no establishment follows). Projected `TcpState::SynSent`. |
+| `Connection accepted` (15) | `TcpTransition{Established}` | Only when attempt-annotated (Decision 2) and not yet reported in the current lifecycle. Projected `Established`. |
+| `Disconnect issued` (13) | `TcpTransition{Close}` | Always reported, even after a prior close (no dedup flag). Projected `Closed`. |
+| `Data sent` (10) / `Data received` (11) / `Protocol copied data on behalf of user` (18) | — | Consumed; no lifecycle transition. `Protocol copied data on behalf of user` is a data-path event this design did not previously name; it is classified consumed on the same basis as the other data events. |
+| UDP `Data sent over UDP` (42) | `UdpDatagram` | One record per event; the core aggregates flows (udp-flows). Projected `TcpState::Unknown` (the Linux projection). |
+| UDP `Data received over UDP` (43) | — | Consumed; see the brief-vs-spec note in the report: `udp-flows` is outbound-only and the Linux backend emits only the send path. |
+
+**`Reconnect attempted` — unverified surface, deliberately outside the map.**
+Not observed in any live capture (normal HTTPS, explicit connect+close,
+RST+reconnect cycles, UDP): its numeric value and even its existence on this
+platform are unconfirmed. The state machine does not depend on it — a
+reconnect re-emits `Connection attempted` (12), and a fresh attempt already
+resets `established_reported = false` (below), so the lifecycle reset needs
+no Reconnect opcode. No numeric value is assigned and nothing consumes it;
+it is carried as unverified surface (Decision 6) rather than assumed to
+exist.
 
 The fixed `TcpState` projections are a documented fidelity note: the Linux
 close carries the state the kernel entered (`FIN_WAIT1` etc.); ETW's opcode
@@ -282,8 +299,10 @@ declared it moot for the same reason).
 
 **Dedup and always-close.** Each entry carries one flag, `established_reported`.
 
-- An `Attempt` (initial or `Reconnect attempted`) sets
-  `established_reported = false`: a fresh lifecycle begins.
+- An `Attempt` sets `established_reported = false`: a fresh lifecycle begins.
+  Initial attempt and retry alike — the reset does not run through a
+  `Reconnect attempted` opcode (unobserved and unconfirmed on this platform;
+  a retry is a fresh `Connection attempted` (12), see the map note above).
 - An accept reports `Established` only when the flag is false, then sets it.
   A second accept with no intervening attempt — the spec's "repeated
   establishment" — is swallowed.
@@ -297,7 +316,10 @@ entries — ~1–2 MB; orders of magnitude beyond realistic concurrent outbound
 connection counts, and the spike's 500-curl load is trivial against it).
 Eviction order under pressure: (1) closed entries — oldest first; (2)
 never-established (failed-attempt) entries — safe to evict because a late
-accept always has a recent attempt (SYN retries emit `Reconnect attempted`);
+accept always has a recent attempt: a retry after RST or failure re-emits
+`Connection attempted` (12), which opens a fresh lifecycle before the accept
+(no `Reconnect attempted` opcode was observed on this platform — the map
+above);
 (3) oldest active entries, last. The always-close guarantee holds for every
 connection the table holds; eviction of a closed entry under pathological
 pressure can drop a later duplicate close, and that trade-off is recorded in
@@ -449,24 +471,32 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   measured skew recorded in `tasks.md`. The measurement **sizes W**
   (Decision 4's tombstone): `W = max(measured skew, stamp fuzz)` capped at
   the spike's 15 s window, replacing the provisional value.
-- **Unpinned payload layouts (v4 network events, v6 network events, the
-  Kernel-Process tail) — designed now, live-pinned in this change.** The
-  design is family-agnostic by construction: decoders project both families
-  losslessly into `IpAddress` (v4 in `bytes[0..3]`, v6 in all 16,
-  v4-mapped-v6 kept canonical `::ffff:a.b.c.d` — the `connection.hpp`
+- **Unpinned payload layouts — the v4 network layout is now live-pinned; the
+  still-unpinned set is v6, the Kernel-Process tail, and the Reconnect
+  opcode.** The design is family-agnostic by construction: decoders project
+  both families losslessly into `IpAddress` (v4 in `bytes[0..3]`, v6 in all
+  16, v4-mapped-v6 kept canonical `::ffff:a.b.c.d` — the `connection.hpp`
   convention the windows-v1 IP Helper parsers already implement), the
   state-machine key includes the family, and the direction rule is
-  family-independent. What the spike did not capture is any **binary payload
-  layout**: the v4 and v6 network-event layouts and the Kernel-Process tail
-  (the UnicodeString length-prefix encoding, the SID blob shape, the
-  `ProcessSequenceNumber` position/type) are manifest-specified and
-  semantically corroborated only. All three are pinned by the slice-4
-  live-fixture capture: the human-bridge task records v4 traffic
-  (attempt→establish→close and a UDP v4 send), v6 traffic
-  (attempt→establish→close and a UDP v6 send), and ProcessStart/ProcessStop
-  payloads (the tail), and the resulting bytes become the fixtures the
-  Linux-run decoder tests consume. Until that capture, all three are treated
-  as specified-but-unpinned.
+  family-independent. The slice-4 live capture (the human-bridge task, Win10
+  22H2 build 19045) pinned the **v4 network-event layout per opcode** — the
+  field sets recorded in Decision 3: the base
+  `PID, size, daddr, saddr, dport, sport, seqnum, connid` shape (data
+  received, disconnect, protocol-copied-data, and both UDP opcodes),
+  `Data sent` adding
+  `startime, endtime`, and `Connection attempted`/`accepted` carrying the
+  extended `mss, sackopt, tsopt, wsopt, rcvwin, rcvwinscale, sndwinscale`
+  tail before `seqnum`/`connid` — together with the **task and opcode
+  numbers** (TCPIP task 10, UDPIP task 11; opcodes per the Decision 3 map).
+  The captured bytes become the fixtures the Linux-run decoder tests consume.
+  Still specified-but-unpinned — not observed in any live capture,
+  manifest-specified and semantically corroborated only: the **v6
+  network-event layout**, the **Kernel-Process tail** (the UnicodeString
+  length-prefix encoding, the SID blob shape, the `ProcessSequenceNumber`
+  position/type), and the **`Reconnect attempted` opcode value** (never
+  observed; unconfirmed on this platform — Decision 3). Those three are
+  pinned by a further live-fixture capture the next time the human bridge is
+  available; until then they are treated as specified-but-unpinned.
 - **Tombstone sizing — measured, not assumed** (above).
 - **`Performance Log Users` and Windows 11 — carried as residuals.** Untested
   in the spike; the verified floor is Administrator on Win10 22H2. The
@@ -536,8 +566,9 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   measured values as the concrete acceptance record in `tasks.md`.
 - **`W`'s final value** — set by the containment measurement; provisional
   15 s until then.
-- **Payload layouts** — the v4 and v6 network-event layouts and the
-  Kernel-Process tail (UnicodeString length prefix, SID blob shape,
-  `ProcessSequenceNumber` position/type) are pinned by the slice-4 live
-  fixture capture; until then all three are specified but unpinned
-  (Decision 6).
+- **Payload layouts** — the v4 network-event layout (per-opcode field sets,
+  Decision 3) and the task/opcode numbers are pinned by the slice-4 live
+  fixture capture (Decision 6). Still specified-but-unpinned until a further
+  live capture: the v6 network-event layout, the Kernel-Process tail
+  (UnicodeString length prefix, SID blob shape, `ProcessSequenceNumber`
+  position/type) and the `Reconnect attempted` opcode value.
