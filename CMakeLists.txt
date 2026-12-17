@@ -42,6 +42,13 @@ add_library(synsight STATIC
   src/windows10/etw_parse.cpp
   src/windows10/etw_clock.cpp
   src/windows10/etw_process_parse.cpp
+  # windows-v2 slice 2: shared process identity quantisation, connection state
+  # machine, process cache + temporal join, and pipeline composition (tasks
+  # 2.1-2.3). Platform-free, unit-tested on Linux CI.
+  src/windows10/process_identity.cpp
+  src/windows10/etw_state_machine.cpp
+  src/windows10/etw_process_cache.cpp
+  src/windows10/etw_pipeline.cpp
 )
 if(WIN32)
   # Windows 10 backend + the Windows clock primitives (design.md Decisions
@@ -310,6 +317,11 @@ synsight_add_unit_test(test_iphlp_parse_helpers)
 synsight_add_unit_test(test_etw_parse)
 synsight_add_unit_test(test_etw_clock)
 synsight_add_unit_test(test_etw_process_parse)
+# windows-v2 slice 2: platform-free connection state machine, process cache
+# and attribution pipeline (tasks 2.1-2.3); no platform headers, both hosts.
+synsight_add_unit_test(test_etw_state_machine)
+synsight_add_unit_test(test_etw_process_cache)
+synsight_add_unit_test(test_etw_attribution)
 # windows-v1 slice 4: platform-independent CLI address formatter (design.md
 # Decision 6); no POSIX headers, so it runs on both hosts.
 synsight_add_unit_test(test_cli_format_address)

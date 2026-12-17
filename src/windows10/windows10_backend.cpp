@@ -19,29 +19,11 @@
 #include "diagnostics_trace.hpp"
 #include "iphlp_parse.hpp"
 #include "iphlp_transport.hpp"
+#include "process_identity.hpp"
 
 namespace synsight::windows10 {
 
 namespace {
-
-// The ADR-0003 start-time quantum, used directly on Windows: the 10 ms
-// normalisation constant (design.md Decision 4). Linux derives the quantum
-// from sysconf(_SC_CLK_TCK) because the tick is architecture-dependent; the
-// Windows quantum is fixed by the ADR's agreement with the future ETW stream
-// (windows-v2), which derives creation time from the same FILETIME source.
-constexpr std::uint64_t start_time_quantum_ns = 10'000'000ull;
-
-// Creation FILETIME (100 ns units since 1601-01-01 UTC) -> Unix-epoch
-// nanoseconds, quantised DOWN to the 10 ms quantum (Decision 4). Wall-epoch
-// on Windows on purpose: both the snapshot and the future stream read the
-// same FILETIME source, so the identity value is immune to NTP steps that a
-// derived boot-epoch value would be corrupted by. The field's epoch differs
-// per platform; its purpose — PID-reuse discrimination and snapshot/stream
-// agreement — holds on each host.
-std::uint64_t quantise_creation_time(std::uint64_t filetime_100ns) {
-  const std::uint64_t unix_ns = (filetime_100ns - 116444736000000000ull) * 100ull;
-  return (unix_ns / start_time_quantum_ns) * start_time_quantum_ns;
-}
 
 // The per-distinct-PID resolution memo (design.md Decision 2): one
 // OpenProcess per PID within the snapshot call, the Windows analogue of the

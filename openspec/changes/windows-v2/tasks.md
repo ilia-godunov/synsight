@@ -90,22 +90,52 @@ table dies with the archive (the poc-v1/windows-v1 rule).
 
 ## 2. Connection state machine + process cache (`src/windows10/`, `tests/unit/`)
 
-- [ ] 2.1 Connection state machine (design.md Decision 3/2): opcode → record,
+- [x] 2.1 Connection state machine (design.md Decision 3/2): opcode → record,
   attempt-annotated outbound, `established_reported` dedup, always-close,
   bounded 16 384-entry table with the eviction order. Verify: unit test on
   Linux with injected records — full lifecycle, failed attempt, repeated
   establish swallowed, duplicate close still reported, eviction order.
-- [ ] 2.2 Process cache + temporal join (design.md Decision 4): key
+  — Evidence: `unit.test_etw_state_machine` green in verify.sh: full lifecycle
+  (Attempt/Established/Close in order, SynSent/Established/Closed
+  projections, entry retained across close), failed attempt (attempt and
+  nothing more), repeated establish swallowed, duplicate close still
+  reported (no close-dedup flag), reconnect resets the lifecycle, accept
+  stamped before the attempt rejected, un-attempted / foreign-PID /
+  after-close accepts dropped (inbound → no record; family is part of the
+  key), data / UDP-receive / unknown opcodes consumed, UDP send → one
+  UdpDatagram per event, EventsLost flush + post-loss re-annotation, and
+  eviction at the full 16 384 capacity in the documented order (closed
+  oldest-first, then never-established, then oldest active) with all three
+  eviction counters asserted.
+- [x] 2.2 Process cache + temporal join (design.md Decision 4): key
   `(PID, ProcessSequenceNumber, CreateTime)`, seed entries (session-start lower
   bound), `Start.QPC ≤ t ≤ Stop.QPC` containment, PID-reuse candidate list,
   tombstone with provisional 15 s `W` + reaping. Verify: unit test on Linux
   with injected QPC clocks — reuse distinguished, short-lived attributed, late
   event inside tombstone joins, stale outside drops-to-rule.
-- [ ] 2.3 Attribution output + socket-outlives-process fallback (design.md
+  — Evidence: `unit.test_etw_process_cache` green in verify.sh: PID reuse
+  distinguished (candidate list, newest-Start containment across the
+  tombstone overlap), short-lived attributed, late event inside the
+  tombstone joins (Stop+W edge), stale outside drops-to-rule (Stop+W+1),
+  seed entries with session-start lower bound, same-(PID, CreateTime) seed
+  merge (sequence-number wildcard for seeds; same CreateTime with two known
+  differing sequence numbers is reuse — the literal triple key), ProcessStop
+  for an unknown PID still attributes, W = 15 s in QPC ticks injected via
+  qpf, reaping at horizon > Stop + W.
+- [x] 2.3 Attribution output + socket-outlives-process fallback (design.md
   Decision 4): `quantise_creation_time` shared pure function (moved out of
   windows-v1's anonymous namespace), tuple-correlation then pid-0
   `ProcessExited` mark, never drop. Verify: unit test on Linux for the
   quantisation and the fallback branches.
+  — Evidence: `unit.test_etw_attribution` green in verify.sh:
+  quantise_creation_time shared pure function (`process_identity.*`, moved
+  out of windows-v1's anonymous namespace — `windows10_backend.cpp` now
+  includes and calls it) with exact FILETIME→Unix-ns quantised values, close
+  fallback tuple-correlation then pid-0 `Completeness::ProcessExited` mark,
+  never drop (unresolvable attempt/accept/UDP still emitted marked),
+  payload pid 0 never resolves via the cache (the unknown sentinel), and
+  QPC→interrupt-ns applied at emission with the non-decreasing clamp and
+  re-anchor.
 
 ## 3. ETW consumer + backend (`src/windows10/`, Windows CI)
 
