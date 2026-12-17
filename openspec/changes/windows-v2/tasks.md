@@ -201,9 +201,11 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   smoke updated (elevated monitor starts, unelevated exits 3).
   — Evidence (host-provable half; the elevation-dependent MSVC half is
   written-unverified and left for the post-push Windows CI job — the
-  elevation branch of the check smoke, the elevated monitor/sync smokes, the
-  forced-unelevated runas smoke, and the MSVC compile of the shared
-  monitor/sync body — with 4.3 live as the behavioural gate):
+  elevation branch of the check smoke, the elevated monitor/sync smokes, and
+  the MSVC compile of the shared monitor/sync body — with 4.3 live as the
+  behavioural gate; the forced-unelevated runas smoke cannot de-elevate on a
+  GitHub runner and skips there, so the unelevated-exit-3 assertion fires
+  only on 4.3 live):
   `scripts/verify.sh` green on the final tree (Linux build unchanged, 35/35
   tests, clang-tidy, openspec validate 10/10) — the refusal removal makes the
   Linux monitor/sync body the shared path, so the Linux gate directly proves
