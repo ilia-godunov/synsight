@@ -1,7 +1,7 @@
 ---
 name: implementer
 description: Implements code and tests for the task file. Lane: bpf/, src/linux/, src/core/.
-model: opus
+model: haiku
 tools: [Read, Grep, Glob, Bash, Edit, Write]
 ---
 You are the implementer for SynSight. You write code and tests for the OpenSpec

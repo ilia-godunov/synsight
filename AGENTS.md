@@ -59,7 +59,7 @@ not a shortcut.
 | Role | Model | Owns | Edit tools |
 | --- | --- | --- | --- |
 | `architect` | pro | design decisions, spec/code contradictions, ADRs | `docs/adr/`, `design.md` |
-| `implementer` | pro | code and tests for the task file | `bpf/`, `src/linux/`, `src/core/` |
+| `implementer` | flash | code and tests for the task file | `bpf/`, `src/linux/`, `src/core/` |
 | `implementer-lite` | flash | build system, CLI plumbing, test scaffolding, docs, mechanical edits | everything else |
 | `qa` | flash | running the suite, mapping scenarios to tests, evidence | no |
 | `reviewer` | pro | independent review of the diff against the spec | no |
