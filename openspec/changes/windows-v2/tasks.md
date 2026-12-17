@@ -232,7 +232,7 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   elevated monitor produces TCP attempt/establish/close + UDP flow events on
   real traffic; unelevated monitor exits 3; `(PID, CreateTime)` identity
   matches the snapshot. Measure the tombstone `W` skew and the QPC containment
-  delta (design.md Decision 6/7). Verify: owner-confirmed output.
+  delta (design.md Decision 6). Verify: owner-confirmed output.
 - [ ] 4.4 Residual checks: capture-and-pin the remaining unpinned constants and
   layouts — the Kernel-Network task IDs 1000/1001 (`KERNEL_NETWORK_TASK_TCPIP`/
   `UDPIP`; manifest-specified, never captured by the spike, a wrong value
