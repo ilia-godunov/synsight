@@ -61,8 +61,10 @@ class Windows10Backend final : public synsight::detail::PlatformBackend {
   // drain and return false. The source itself is owned by the core.
   void stop_stream() override;
 
-  // Cumulative kernel-side loss (SS-9): the ETW EventsLost deltas the active
-  // stream accumulates (one trace record per non-zero delta).
+  // Cumulative kernel-side loss (SS-9): the active stream's ETW EventsLost
+  // deltas (one trace record per non-zero delta) plus per-event TDH
+  // plan-compile failures (one per failing event, a Warn trace once per
+  // failing key); the SS-9 seam is unchanged.
   std::uint64_t dropped_os_buffer() const override;
 
   // Observability wiring (ADR-0015): the monitor's diagnostics
@@ -82,7 +84,7 @@ class Windows10Backend final : public synsight::detail::PlatformBackend {
 
   // Stream state (windows-v2): the active source is non-owning (the core owns
   // it; stop_stream closes it); the dropped counter is backend-owned and fed
-  // by the source's EventsLost handling.
+  // by the source's EventsLost handling and per-event TDH decode failures.
   std::mutex stream_mutex_;
   synsight::detail::StreamSource* active_stream_{nullptr};
   std::atomic<std::uint64_t> dropped_os_total_{0};

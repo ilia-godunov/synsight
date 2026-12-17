@@ -15,9 +15,10 @@ namespace synsight::windows10 {
 
 // Lifecycle opcodes of the Microsoft-Windows-Kernel-Network provider that the
 // decoder maps (design.md Decision 3's corrected manifest-pinned map). The
-// member set is unchanged for the ticked consumers; the numbers below are the
-// manifest opcodes, and the EventIds carry the family (TCPv4 10-18, TCPv6
-// 26-32 and 34, UDPv4 42/43/49, UDPv6 58/59):
+// members below are the manifest-pinned map (Decision 3); values are symbolic
+// only (never serialized), so member order carries no wire meaning. The
+// numbers below are the manifest opcodes, and the EventIds carry the family
+// (TCPv4 10-18, TCPv6 26-32 and 34, UDPv4 42/43/49, UDPv6 58/59):
 //   ConnectionAttempted = opcode 12 (EventId 12/28)
 //   ConnectionAccepted  = opcode 15 (EventId 15/31)
 //   DataSent            = opcode 10 (EventId 10/26)
@@ -32,11 +33,8 @@ enum class NetworkTaskOpcode : std::uint8_t {
   DataReceived,         // TCP manifest opcode 11: Data received
   DisconnectIssued,     // TCP manifest opcode 13: Disconnect issued
   // Manifest opcode 16 "Reconnect attempted" is outside Decision 3's map: the
-  // plan-based decoder NEVER produces this member (EventIds 16/32 are consumed
-  // with no record). Retained because the ticked state machine handles it and
-  // its ticked test injects it; that is retained ticked code, not the
-  // decoder's job.
-  ReconnectAttempted,
+  // plan-based decoder NEVER produces a member for it (EventIds 16/32 are
+  // consumed with no record).
   UdpDataSent,          // UDP manifest opcode 42: Data sent over UDP
   UdpDataReceived,      // UDP manifest opcode 43: Data received over UDP
   Unknown,

@@ -365,7 +365,10 @@ machine does not depend on it: a fresh attempt already resets
 `established_reported = false` (below), so the lifecycle reset needs no
 Reconnect opcode. Nothing consumes it; it stays unverified surface
 (Decision 6) — a manifest-pinned value observed exactly once, still not an
-assumed opcode.
+assumed opcode. EventIds 16/32 therefore classify to no opcode (consumed
+with no record), the state machine has no `ReconnectAttempted` branch —
+any emission is consumed by the `Unknown` case — and no test asserts
+opcode-16 semantics.
 
 The fixed `TcpState` projections are a documented fidelity note: the Linux
 close carries the state the kernel entered (`FIN_WAIT1` etc.); ETW's opcode
@@ -707,9 +710,19 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   → The Kernel-Network manifest's ~20 events make the steady state one
   compilation per EventId, cached thereafter; the key includes
   `ProviderGuid` and `Version` so a provider version change re-compiles
-  instead of mis-decoding; a TDH failure surfaces through the un-attributed
-  mark / `dropped_os_buffer()`, never a silent decode-guess (the "never
-  fabricate" rule, Decision 4).
+  instead of mis-decoding; a failed compilation is not cached, so a
+  transient TDH failure retries with the next event of that key. A TDH
+  failure is never silent and never a decode-guess (the "never fabricate"
+  rule, Decision 4): an undecodable event cannot take the un-attributed
+  mark — that mark is for decoded events whose owner does not resolve, and
+  here the tuple never left the payload — so the transport reports the
+  failure to the sink (`EtwRecordSink::on_decode_failure(key)`), and the
+  stream source accumulates one per event into the backend's
+  `dropped_os_buffer()` (SS-9) and traces the failing `(ProviderGuid,
+  EventId, Version, Is64Bit)` key at Warn, first failure per key. The event
+  is dropped with no record — the same documented drop as a truncated
+  payload, but counted, so a persistent TDH failure is a visible counter
+  ramp with one Warn trace per key, never a silent empty stream.
 
 ## Open Questions
 

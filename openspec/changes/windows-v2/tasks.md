@@ -111,18 +111,19 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   bounded 16 384-entry table with the eviction order. Verify: unit test on
   Linux with injected records — full lifecycle, failed attempt, repeated
   establish swallowed, duplicate close still reported, eviction order.
+  — Re-earned 2026-12-18 (Finding B): the dead ReconnectAttempted branch and its test injections are removed; the rewritten test is green — evidence below.
   — Evidence: `unit.test_etw_state_machine` green in verify.sh: full lifecycle
   (Attempt/Established/Close in order, SynSent/Established/Closed
   projections, entry retained across close), failed attempt (attempt and
   nothing more), repeated establish swallowed, duplicate close still
-  reported (no close-dedup flag), reconnect resets the lifecycle, accept
+  reported (no close-dedup flag), reconnect (a fresh `ConnectionAttempted` (12)) resets the lifecycle, accept
   stamped before the attempt rejected, un-attempted / foreign-PID /
   after-close accepts dropped (inbound → no record; family is part of the
   key), data / UDP-receive / unknown opcodes consumed, UDP send → one
   UdpDatagram per event, EventsLost flush + post-loss re-annotation, and
   eviction at the full 16 384 capacity in the documented order (closed
   oldest-first, then never-established, then oldest active) with all three
-  eviction counters asserted.
+  eviction counters asserted. Re-earned on the rewritten test: `test_reconnect_resets_lifecycle`'s two injections are now `ConnectionAttempted` and its assertions are unchanged (the machine's behaviour for opcode 12 is identical to the removed 16 branch); no test constructs `ReconnectAttempted` — opcode-16 state-machine semantics are untested per design.md's opcode-16 note.
 - [x] 2.2 Process cache + temporal join (design.md Decision 4): key
   `(PID, ProcessSequenceNumber, CreateTime)` where the event's version carries
   PSN, else `(PID, CreateTime)` fallback; seed entries (session-start lower
@@ -171,19 +172,28 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   `EnableTraceEx2` failure with the hollow-session guard (design.md Decision 5).
   `EventsLost` → `dropped_os_buffer()` + attempt-table flush. Verify: compiles
   under MSVC; Linux build unchanged (CI green).
-  — Evidence: Windows CI run 50117066724 green — the _WIN32 TUs compile under
-  MSVC after the seed-path fix 1748d11, and the Linux job (scripts/verify.sh)
-  is green, proving the Linux build unchanged. The unelevated path and
-  EventsLost wiring are code-inspected by QA (every `EnableTraceEx2` failure
-  stops the session before returning `InsufficientPrivileges` — the
-  hollow-session guard, Decision 5); their live behaviour is slice-4's gate.
+  — Re-earned 2026-12-18 (Finding A); the evidence block is rewritten below.
+  — Evidence (re-earned 2026-12-18, Finding A): `scripts/verify.sh` green on
+  the final tree (35/35 tests passed, 2 disabled, clang-tidy gate green,
+  openspec validate 10/10), proving the Linux build unchanged by the new
+  `on_decode_failure` channel. QA code-inspected the _WIN32 wiring: both
+  `if (!plan)` sites report to the sink after the `sink_ == nullptr` guard;
+  the stream source counts one per event into `dropped_os_buffer()` and
+  Warn-traces the failing `(ProviderGuid, EventId, Version, Is64Bit)` key
+  once per key, with no attempt-table flush; the unelevated hollow-session
+  guard and EventsLost wiring are unchanged (every `EnableTraceEx2` failure
+  stops the session before returning `InsufficientPrivileges`). The MSVC
+  compile of the edited TUs is written-unverified on this host — the
+  post-push Windows CI job re-earns it (the old 50117066724 compile evidence
+  predates the Finding A/C edits and no longer covers these TUs).
 - [x] 3.3 The 1 s housekeeping timer (tombstone reaping + clock re-anchor +
   resume re-anchor via `PowerSettingRegisterNotification`). Verify: compiles
   under MSVC; the pure housekeeping logic unit-tested where separable.
+  — Re-earned 2026-12-18 (Finding A); the separable pure half below is unchanged and re-verified, and the Finding A wiring is code-inspected — see the evidence block.
   — Evidence (the separable pure half; the 1 s timer-thread + resume-
   notification wiring and its MSVC compile are written but unverified on this
   host — the post-push Windows CI job confirms them, together with the
-  unticked 3.1/3.2/3.4): `unit.test_etw_housekeeping` green in verify.sh —
+  unticked 3.1): `unit.test_etw_housekeeping` green in verify.sh —
   the anchor double-read agreement check (identical pairs, 1-tick exactness
   at 10 MHz, floor division at 3 Hz, the 1 ms tolerance edges inclusive,
   zero-QPC-advance jump fails) with the 128-bit intermediate exact at the
@@ -197,9 +207,9 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   Periodic not a false Suspend). Tombstone reaping (the timer's other half)
   is covered by `unit.test_etw_attribution` (reap at Stop+W+1, not at Stop+W)
   and `unit.test_etw_process_cache::test_reaping_and_horizon`. Full
-  verify.sh green: 34/34 tests, clang-tidy naming gate over every src/
+  verify.sh green: 35/35 tests (2 disabled), clang-tidy naming gate over every src/
   include file (the new Windows-only TUs are empty TUs on Linux, the
-  clock_win32.cpp precedent), openspec validate 10/10.
+  clock_win32.cpp precedent), openspec validate 10/10. Re-earned after the Finding A edit: the `on_decode_failure` channel (transport report → stream-source count + once-per-key Warn trace) is QA code-inspected against design.md's corrected risk note; its MSVC compile is written-unverified and confirmed by the post-push Windows CI job.
 - [x] 3.4 CMake: new Windows-only TUs gated under `WIN32`, `advapi32` +
   `powrprof` linked (powrprof for `PowerSettingRegisterNotification`);
   `src/windows10/` sources split pure (Linux-tested) vs transport

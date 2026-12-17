@@ -202,10 +202,10 @@ void test_reconnect_resets_lifecycle() {
              300, 300, attr, out) == 1);
   // Every reconnect is reported as a further Attempt; the lifecycle reopens.
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ReconnectAttempted, 8, local, remote),
+             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 8, local, remote),
              400, 400, attr, out) == 1);
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ReconnectAttempted, 8, local, remote),
+             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 8, local, remote),
              500, 500, attr, out) == 1);
   CHECK(emit(machine,
              tcp_event(NetworkTaskOpcode::ConnectionAccepted, 8, local, remote),

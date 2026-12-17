@@ -15,7 +15,9 @@
 
 #include <windows.h>
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -23,6 +25,7 @@
 
 #include "diagnostics_trace.hpp"
 #include "etw_housekeeping.hpp"
+#include "etw_layout_plan.hpp"
 
 namespace synsight::windows10 {
 
@@ -34,6 +37,20 @@ constexpr DWORD housekeeping_wait_ms =
     static_cast<DWORD>(housekeeping_interval_ns / 1'000'000ULL);
 static_assert(housekeeping_interval_ns % 1'000'000ULL == 0,
               "the housekeeping cadence must be a whole number of ms");
+
+// The 16 ProviderGuid bytes of a plan key in lowercase hex. The transport
+// stores the GUID in canonical GUID byte order (Data1/Data2/Data3 big-endian,
+// Data4 verbatim), so the 32 digits match the manifest's GUID text.
+std::string format_guid_bytes(const std::array<std::uint8_t, 16>& bytes) {
+  constexpr char hex_digits[] = "0123456789abcdef";
+  std::string text;
+  text.reserve(bytes.size() * 2);
+  for (const std::uint8_t byte : bytes) {
+    text.push_back(hex_digits[(byte >> 4) & 0x0f]);
+    text.push_back(hex_digits[byte & 0x0f]);
+  }
+  return text;
+}
 
 }  // namespace
 
@@ -173,6 +190,27 @@ void EtwStreamSource::on_events_lost(std::uint64_t delta) {
                  "EtwStreamSource::on_events_lost",
                  "dropped_os_buffer: ETW reported " + std::to_string(delta) +
                      " lost events; attempt table flushed");
+}
+
+void EtwStreamSource::on_decode_failure(const EventLayoutPlanKey& key) {
+  // One count per failing event: a persistent TDH failure ramps the backend's
+  // dropped_os_buffer() counter (SS-9). No pipeline access: unlike
+  // on_events_lost this path never flushes the attempt table.
+  if (dropped_total_ != nullptr) {
+    dropped_total_->fetch_add(1, std::memory_order_relaxed);
+  }
+  if (!seen_decode_failures_.insert(key).second) {
+    return;  // one Warn trace per key, not one per event
+  }
+  SYNSIGHT_TRACE(
+      diagnostics_, DiagnosticsSeverity::Warn, "windows10",
+      "EtwStreamSource::on_decode_failure",
+      "dropped_os_buffer: TDH plan compilation failed for (ProviderGuid=" +
+          format_guid_bytes(key.provider_guid) +
+          ", EventId=" + std::to_string(key.event_id) +
+          ", Version=" + std::to_string(key.version) + ", Is64Bit=" +
+          (key.is_64_bit ? "true" : "false") +
+          "); event dropped with no record");
 }
 
 void EtwStreamSource::collector_loop() {

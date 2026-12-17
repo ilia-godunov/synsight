@@ -14,7 +14,7 @@
 // the v6 layout is specified-but-unpinned, design.md Decision 6).
 //
 // Rules (design.md Decision 3):
-//   * Connection attempted / Reconnect attempted -> TcpTransition{Attempt}
+//   * Connection attempted -> TcpTransition{Attempt}
 //     every occurrence, projected TcpState::SynSent; a fresh lifecycle opens
 //     (established_reported = false, closed = false, ordering timestamp
 //     refreshed) and the attempt-time attribution is stored on the entry.

@@ -157,10 +157,13 @@ std::optional<std::vector<std::uint8_t>> read_tdh_buffer(Fetch&& fetch) {
 std::optional<std::vector<std::uint8_t>> fetch_trace_event_info(
     const GUID& provider_guid, const EVENT_DESCRIPTOR& descriptor,
     bool is_64_bit) {
+  // TdhGetManifestEventInformation takes an LPGUID (non-const GUID*) even
+  // though it does not mutate the GUID: copy it once for the query.
+  GUID mutable_guid = provider_guid;
   EVENT_DESCRIPTOR mutable_descriptor = descriptor;
   const std::optional<std::vector<std::uint8_t>> manifest = read_tdh_buffer(
       [&](PTRACE_EVENT_INFO buffer, ULONG* size) {
-        return TdhGetManifestEventInformation(&provider_guid, &mutable_descriptor,
+        return TdhGetManifestEventInformation(&mutable_guid, &mutable_descriptor,
                                               buffer, size);
       });
   if (manifest) {

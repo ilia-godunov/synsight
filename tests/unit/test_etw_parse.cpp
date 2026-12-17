@@ -355,7 +355,7 @@ void test_live_v4_network_fixtures() {
 }
 
 void test_live_consumed_no_record_events() {
-  // Id=16 (ReconnectAttempted, manifest opcode 16) is outside Decision 3's
+  // Id=16 (manifest opcode 16, "Reconnect attempted") is outside Decision 3's
   // map: the plan executes and extracts the fields, but the decoder yields no
   // record and the classification has no opcode.
   const EventLayoutPlan plan16 = etw_fixtures::network_plan_for(16);

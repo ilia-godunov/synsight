@@ -22,6 +22,7 @@
 #include <optional>
 
 #include "etw_event_types.hpp"
+#include "etw_layout_plan.hpp"
 
 namespace synsight::windows10 {
 
@@ -60,6 +61,14 @@ class EtwRecordSink {
   // (design.md Decision 3): the consumer accumulates it into
   // dropped_os_buffer() and flushes the state machine's attempt table.
   virtual void on_events_lost(std::uint64_t delta) = 0;
+
+  // One TDH plan-compilation failure for `key` (manifest not loaded, buffer
+  // sizing, or a plan the compiler cannot build), invoked once per failing
+  // event. The consumer accumulates it into the backend's
+  // dropped_os_buffer() counter (SS-9) and traces the first failure per key.
+  // Distinct from on_events_lost: it must NOT flush the state machine's
+  // attempt table.
+  virtual void on_decode_failure(const EventLayoutPlanKey& key) = 0;
 };
 
 // The ETW session and real-time consumer. Handles are opaque void* slots

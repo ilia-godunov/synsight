@@ -84,10 +84,10 @@ void ConnectionStateMachine::handle(
     const ProcessAttribution& attribution,
     std::vector<synsight::detail::BackendRecord>& out) {
   switch (event.opcode) {
-    case NetworkTaskOpcode::ConnectionAttempted:
-    case NetworkTaskOpcode::ReconnectAttempted: {
-      // Every attempt is reported; a reconnect is a further attempt that opens
-      // a fresh lifecycle rather than re-reporting the old one.
+    case NetworkTaskOpcode::ConnectionAttempted: {
+      // Every attempt is reported and opens a fresh lifecycle; a retry arrives
+      // as a fresh Connection attempted (12) rather than re-reporting the old
+      // one.
       detail::TcpTransition transition;
       transition.kind = detail::TcpTransitionKind::Attempt;
       transition.ts_ns = ts_ns;

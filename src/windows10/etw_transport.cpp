@@ -544,6 +544,7 @@ void EtwTransport::handle_event_record(const void* event_record) {
     key.is_64_bit = is_64_bit;
     const std::optional<EventLayoutPlan> plan = compile_event_layout_plan(key);
     if (!plan) {
+      sink_->on_decode_failure(key);
       return;
     }
     if (const std::optional<ProcessEvent> event =
@@ -569,6 +570,7 @@ void EtwTransport::handle_event_record(const void* event_record) {
     key.is_64_bit = is_64_bit;
     const std::optional<EventLayoutPlan> plan = compile_event_layout_plan(key);
     if (!plan) {
+      sink_->on_decode_failure(key);
       return;
     }
     if (const std::optional<NetworkTaskEvent> event =

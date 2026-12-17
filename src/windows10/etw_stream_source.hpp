@@ -31,9 +31,11 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <vector>
 
+#include "etw_layout_plan.hpp"
 #include "etw_pipeline.hpp"
 #include "etw_transport.hpp"
 #include "platform_backend.hpp"
@@ -50,9 +52,10 @@ class EtwStreamSource final : public synsight::detail::StreamSource,
   // Takes ownership of a started transport (StartTrace succeeded); the
   // backend enables the providers and seeds the pipeline between set_anchor()
   // and start(). `dropped_total` is backend-owned and accumulates EventsLost
-  // deltas; `diagnostics` is the monitor's context (non-owning, outlives the
-  // source) for the "windows10" trace points; `qpf` is
-  // QueryPerformanceFrequency (counts/s), the same value the anchor uses.
+  // deltas and per-event TDH plan-compile failures (`on_decode_failure`);
+  // `diagnostics` is the monitor's context (non-owning, outlives the source)
+  // for the "windows10" trace points; `qpf` is QueryPerformanceFrequency
+  // (counts/s), the same value the anchor uses.
   EtwStreamSource(std::unique_ptr<EtwTransport> transport,
                   std::atomic<std::uint64_t>* dropped_total,
                   const synsight::detail::DiagnosticsContext* diagnostics,
@@ -92,6 +95,7 @@ class EtwStreamSource final : public synsight::detail::StreamSource,
   void on_network_event(const NetworkTaskEvent& event,
                         std::uint64_t qpc) override;
   void on_events_lost(std::uint64_t delta) override;
+  void on_decode_failure(const EventLayoutPlanKey& key) override;
 
   // Stops the session (unblocking ProcessTrace), joins the collector and
   // housekeeping threads, then marks the source closed so next() drains and
@@ -107,6 +111,10 @@ class EtwStreamSource final : public synsight::detail::StreamSource,
   std::atomic<std::uint64_t>* dropped_total_{nullptr};
   const synsight::detail::DiagnosticsContext* diagnostics_{nullptr};
   std::uint64_t qpf_{0};
+  // Keys that have already been traced by on_decode_failure: touched only on
+  // the collector thread (the same thread as the other sink callbacks), so no
+  // mutex guards it.
+  std::set<EventLayoutPlanKey> seen_decode_failures_;
 
   EtwPipeline pipeline_;
   // Serializes EtwPipeline access between the collector callback thread and
