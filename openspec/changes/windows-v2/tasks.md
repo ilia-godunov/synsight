@@ -150,9 +150,29 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   `EnableTraceEx2` failure with the hollow-session guard (design.md Decision 5).
   `EventsLost` → `dropped_os_buffer()` + attempt-table flush. Verify: compiles
   under MSVC; Linux build unchanged (CI green).
-- [ ] 3.3 The 1 s housekeeping timer (tombstone reaping + clock re-anchor +
+- [x] 3.3 The 1 s housekeeping timer (tombstone reaping + clock re-anchor +
   resume re-anchor via `PowerSettingRegisterNotification`). Verify: compiles
   under MSVC; the pure housekeeping logic unit-tested where separable.
+  — Evidence (the separable pure half; the 1 s timer-thread + resume-
+  notification wiring and its MSVC compile are written but unverified on this
+  host — the post-push Windows CI job confirms them, together with the
+  unticked 3.1/3.2/3.4): `unit.test_etw_housekeeping` green in verify.sh —
+  the anchor double-read agreement check (identical pairs, 1-tick exactness
+  at 10 MHz, floor division at 3 Hz, the 1 ms tolerance edges inclusive,
+  zero-QPC-advance jump fails) with the 128-bit intermediate exact at the
+  minutes-long boundary (30 min at 10 MHz: delta·1e9 = 1.8e19 > 2^63; 60 min:
+  3.6e19 > 2^64 — asserted exactly, and the test proves a naive 64-bit
+  multiply wraps to a wrong smaller value), discrepancy edges (qpf = 0,
+  backwards QPC / interrupt time, scaled-product overflow → UINT64_MAX →
+  disagreement), and the re-anchor predicate (periodic 1 s cadence threshold,
+  suspend-episode detection at the 100 ms excess edge ± 1 ns, suspend
+  precedence over periodic, backwards inputs, the 60-minute boundary reads
+  Periodic not a false Suspend). Tombstone reaping (the timer's other half)
+  is covered by `unit.test_etw_attribution` (reap at Stop+W+1, not at Stop+W)
+  and `unit.test_etw_process_cache::test_reaping_and_horizon`. Full
+  verify.sh green: 34/34 tests, clang-tidy naming gate over every src/
+  include file (the new Windows-only TUs are empty TUs on Linux, the
+  clock_win32.cpp precedent), openspec validate 10/10.
 - [ ] 3.4 CMake: new Windows-only TUs gated under `WIN32`, `advapi32` linked;
   `src/windows10/` sources split pure (Linux-tested) vs transport
   (Windows-only), mirroring windows-v1. Verify: `windows-latest` configure +

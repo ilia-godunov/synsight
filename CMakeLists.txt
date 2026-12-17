@@ -49,14 +49,28 @@ add_library(synsight STATIC
   src/windows10/etw_state_machine.cpp
   src/windows10/etw_process_cache.cpp
   src/windows10/etw_pipeline.cpp
+  # windows-v2 slice 3 (task 3.3): the pure ETW housekeeping predicates — the
+  # anchor double-read agreement check and the re-anchor decision (periodic
+  # cadence + suspend-episode detection). Platform-free, unit-tested on Linux
+  # CI. The ETW transport and stream source (etw_transport.cpp,
+  # etw_stream_source.cpp) are Windows-only and live in the WIN32 block below.
+  src/windows10/etw_housekeeping.cpp
 )
 if(WIN32)
   # Windows 10 backend + the Windows clock primitives (design.md Decisions
   # 5-7). The clock selection is link-time, by source list (Decision 5):
   # src/core/clock.cpp is the Linux definition and is not compiled here.
+  # src/windows10/ splits pure (Linux-tested) from transport (Windows-only),
+  # mirroring windows-v1: the pure ETW decoders, clock conversion, state
+  # machine, cache, pipeline and housekeeping predicates compile on every
+  # host; the transport TUs below — the ETW session (windows-v2 tasks
+  # 3.1-3.3), the stream source, the IP Helper transport, the clock
+  # primitives, the backend and the probe — are WIN32-only.
   target_sources(synsight PRIVATE
     src/windows10/clock_win32.cpp
     src/windows10/iphlp_transport.cpp
+    src/windows10/etw_transport.cpp
+    src/windows10/etw_stream_source.cpp
     src/windows10/windows10_backend.cpp
     src/windows10/windows10_probe.cpp
   )
@@ -107,11 +121,17 @@ target_compile_definitions(synsight PRIVATE
 find_package(Threads REQUIRED)
 target_link_libraries(synsight PUBLIC Threads::Threads)
 
-# The Windows backend links the IP Helper API (design.md Decision 7) and
-# mincore (QueryInterruptTime, clock_win32.cpp): Windows system libraries, no
-# third-party dependency.
+# The Windows backend links the IP Helper API (design.md Decision 7),
+# mincore (QueryInterruptTime, clock_win32.cpp), advapi32 (the ETW session
+# and consumer APIs: StartTrace / EnableTraceEx2 / OpenTrace / ProcessTrace /
+# ControlTrace, windows-v2 task 3.4) and powrprof (PowerSettingRegisterNotification
+# for the resume re-anchor, windows-v2 design.md Decision 1 refinement 2):
+# Windows system libraries, no third-party dependency.
+# DEVIATION from the task-3.4 text ("advapi32 linked"): the resume re-anchor
+# the design names — PowerSettingRegisterNotification — lives in
+# PowrProf.dll, so powrprof is linked alongside advapi32.
 if(WIN32)
-  target_link_libraries(synsight PRIVATE iphlpapi mincore)
+  target_link_libraries(synsight PRIVATE iphlpapi mincore advapi32 powrprof)
 endif()
 
 # Everything below is Linux-only (design.md Decision 7): libbpf, clang-18,
@@ -322,6 +342,10 @@ synsight_add_unit_test(test_etw_process_parse)
 synsight_add_unit_test(test_etw_state_machine)
 synsight_add_unit_test(test_etw_process_cache)
 synsight_add_unit_test(test_etw_attribution)
+# windows-v2 slice 3: platform-free ETW housekeeping predicates — anchor
+# double-read agreement and re-anchor decision (task 3.3); no platform
+# headers, both hosts.
+synsight_add_unit_test(test_etw_housekeeping)
 # windows-v1 slice 4: platform-independent CLI address formatter (design.md
 # Decision 6); no POSIX headers, so it runs on both hosts.
 synsight_add_unit_test(test_cli_format_address)

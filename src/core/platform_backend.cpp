@@ -42,10 +42,10 @@ std::unique_ptr<PlatformBackend> make_backend() {
   // The platform default (design.md Decision 6): the Windows IP Helper
   // snapshot backend under _WIN32, the Linux SOCK_DIAG + /proc backend
   // otherwise (ADR-0010). The stream surface differs per platform: on
-  // Windows start_stream reports InsufficientPrivileges — the agreed
-  // stream-absence convention until windows-v2 (Decision 6); on Linux the
-  // BPF stream is capability-gated (SPEC §7: no unprivileged stream path on
-  // this host).
+  // Windows the ETW stream requires an elevated token (windows-v2 design.md
+  // Decision 5) — an unelevated start_stream reports InsufficientPrivileges
+  // with the hollow session stopped; on Linux the BPF stream is
+  // capability-gated (SPEC §7: no unprivileged stream path on this host).
 #ifdef _WIN32
   return std::make_unique<windows10::Windows10Backend>();
 #else

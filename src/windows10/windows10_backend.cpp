@@ -13,10 +13,16 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <span>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "diagnostics_trace.hpp"
+#include "etw_housekeeping.hpp"
+#include "etw_stream_source.hpp"
+#include "etw_transport.hpp"
 #include "iphlp_parse.hpp"
 #include "iphlp_transport.hpp"
 #include "process_identity.hpp"
@@ -158,16 +164,142 @@ synsight::ErrorCode Windows10Backend::take_snapshot(synsight::Snapshot& snapshot
 }
 
 synsight::ErrorCode Windows10Backend::start_stream(
-    std::unique_ptr<synsight::detail::StreamSource>&) {
-  // The agreed stream-absence convention (design.md Decision 6): the same
-  // code the Linux backend reports before a capability check passes; no
-  // stream path exists on Windows until windows-v2 (ETW) replaces this stub.
-  // `out` is deliberately untouched.
-  return synsight::ErrorCode::InsufficientPrivileges;
+    std::unique_ptr<synsight::detail::StreamSource>& out) {
+  out.reset();
+
+  // The ETW session lifecycle order (windows-v2 design.md Decisions 1/4/5):
+  //   1. StartTrace — private real-time session, QPC session clock;
+  //   2. anchor double-read immediately before the providers are enabled;
+  //   3. pipeline anchor (qpf + session-start QPC lower bound);
+  //   4. EnableTraceEx2 both providers (the privilege discriminator);
+  //   5. SystemProcessInformation seed (after enable, per Decision 4);
+  //   6. spawn the collector and housekeeping threads (source->start()).
+  auto transport = std::make_unique<EtwTransport>();
+  const std::uint32_t start_error = transport->start_session();
+  if (start_error != 0) {
+    // StartTrace failed, so no session is active. The frozen ErrorCode set
+    // has no operational-failure value; the boundary path is
+    // InsufficientPrivileges (Decision 5, the windows-v1 take_snapshot
+    // precedent).
+    SYNSIGHT_TRACE(diagnostics_context_, DiagnosticsSeverity::Error, "windows10",
+                   "Windows10Backend::start_stream",
+                   "StartTrace failed: win32=" + std::to_string(start_error) +
+                       " (InsufficientPrivileges)");
+    return synsight::ErrorCode::InsufficientPrivileges;
+  }
+
+  const std::uint64_t qpf = query_performance_frequency();
+  if (qpf == 0) {
+    transport->stop_session();  // no hollow session left behind
+    SYNSIGHT_TRACE(diagnostics_context_, DiagnosticsSeverity::Error, "windows10",
+                   "Windows10Backend::start_stream",
+                   "QueryPerformanceFrequency failed: stream abandoned "
+                   "(InsufficientPrivileges)");
+    return synsight::ErrorCode::InsufficientPrivileges;
+  }
+
+  // Decision 1 refinement 1: read the anchor pair twice immediately before
+  // enabling the providers (events can only be stamped from now on). Take the
+  // first pair; the agreement check detects a pair straddling a suspend
+  // episode — trace it and proceed, because the 1 s cadence re-anchors.
+  const ClockSample first = read_clock_sample();
+  const ClockSample second = read_clock_sample();
+  if (!anchor_pairs_agree(first.qpc, first.interrupt_time_ns, second.qpc,
+                          second.interrupt_time_ns, qpf)) {
+    const std::uint64_t discrepancy = anchor_discrepancy_ns(
+        first.qpc, first.interrupt_time_ns, second.qpc,
+        second.interrupt_time_ns, qpf);
+    SYNSIGHT_TRACE(
+        diagnostics_context_, DiagnosticsSeverity::Warn, "windows10",
+        "Windows10Backend::start_stream",
+        "anchor double-read disagrees by " + std::to_string(discrepancy) +
+            " ns (tolerance " +
+            std::to_string(anchor_agreement_tolerance_ns) +
+            " ns): using the first pair; the 1 s cadence re-anchors");
+  }
+
+  auto source = std::make_unique<EtwStreamSource>(
+      std::move(transport), &dropped_os_total_, diagnostics_context_, qpf);
+  // EtwPipeline::set_anchor installs the anchor, sets the cache's qpf, and on
+  // this first call fixes the session-start QPC as the seeded entries'
+  // lifetime lower bound (Decision 4).
+  source->set_anchor(first.qpc, first.interrupt_time_ns);
+
+  const std::uint32_t enable_error = source->enable_providers();
+  if (enable_error != 0) {
+    // Decision 5's hollow-session guard: enable_providers() already stopped
+    // the session (ControlTrace(TRACE_CONTROL_STOP)), so no session reporting
+    // running with no providers is left behind. ERROR_ACCESS_DENIED is the
+    // unelevated case; every other start/enable failure takes the same
+    // boundary path.
+    SYNSIGHT_TRACE(diagnostics_context_, DiagnosticsSeverity::Error, "windows10",
+                   "Windows10Backend::start_stream",
+                   "EnableTraceEx2 failed: win32=" +
+                       std::to_string(enable_error) +
+                       "; session stopped (InsufficientPrivileges)");
+    return synsight::ErrorCode::InsufficientPrivileges;
+  }
+
+  // Decision 4's seed ordering: providers are enabled before the seed, so a
+  // process born in the gap appears twice (seed row + ProcessStart) and the
+  // cache merges the duplicate, while a process that died in the gap is
+  // covered by the cache-on-stop rule.
+  const std::optional<std::size_t> seeded =
+      seed_system_processes(source->pipeline());
+  if (!seeded) {
+    SYNSIGHT_TRACE(
+        diagnostics_context_, DiagnosticsSeverity::Warn, "windows10",
+        "Windows10Backend::start_stream",
+        "SystemProcessInformation seed failed: attribution starts from "
+        "ProcessStart events");
+  }
+
+  if (!source->start()) {
+    // source->start() stopped the session and cleaned up on failure (the
+    // hollow-session guard also covers an OpenTrace/thread failure).
+    SYNSIGHT_TRACE(diagnostics_context_, DiagnosticsSeverity::Error, "windows10",
+                   "Windows10Backend::start_stream",
+                   "ETW stream consumer failed to start (InsufficientPrivileges)");
+    return synsight::ErrorCode::InsufficientPrivileges;
+  }
+
+  synsight::detail::StreamSource* previous = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(stream_mutex_);
+    previous = active_stream_;
+    active_stream_ = source.get();
+  }
+  if (previous != nullptr) {
+    // One session at a time (the core's lifecycle enforces this too); the
+    // seam contract still closes the previous stream rather than leaking it.
+    // Closed outside stream_mutex_ so its trace never runs under a lock.
+    previous->close();
+  }
+  out = std::move(source);
+  SYNSIGHT_TRACE(diagnostics_context_, DiagnosticsSeverity::Info, "windows10",
+                 "Windows10Backend::start_stream",
+                 "ETW stream started: providers enabled, " +
+                     std::to_string(seeded ? *seeded : 0) +
+                     " processes seeded");
+  return synsight::ErrorCode::Ok;
 }
 
 void Windows10Backend::stop_stream() {
-  // No stream exists on Windows (Decision 6); nothing to close.
+  synsight::detail::StreamSource* stream = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(stream_mutex_);
+    stream = active_stream_;
+    active_stream_ = nullptr;
+  }
+  if (stream != nullptr) {
+    // Outside stream_mutex_: close() joins the ETW threads and traces; the
+    // sink must never be invoked under a library lock (design.md Decision 12).
+    stream->close();
+  }
+}
+
+std::uint64_t Windows10Backend::dropped_os_buffer() const {
+  return dropped_os_total_.load(std::memory_order_relaxed);
 }
 
 }  // namespace synsight::windows10
