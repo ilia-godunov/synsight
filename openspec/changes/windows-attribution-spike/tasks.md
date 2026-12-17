@@ -146,7 +146,7 @@ precedent). Nothing here is ticked until its experiment has actually run.
 
 ## 4. Experiment 4 — snapshot/ETW convergence (uncertainty #4)
 
-- [ ] 4.1 Hold a long-lived TCP connection during the session and take a
+- [x] 4.1 Hold a long-lived TCP connection during the session and take a
   snapshot (`GetExtendedTcpTable(TCP_TABLE_OWNER_PID_ALL)` +
   `GetProcessTimes` / `NtQuerySystemInformation`). Verify (Pass): the
   `(PID, CreateTime)` key and the normalised image path match 100% between
@@ -156,26 +156,23 @@ precedent). Nothing here is ticked until its experiment has actually run.
   the stream's value" rationale (design.md Reconciliation 2 — a bit-identical
   pass falsifies that parenthetical while the 10 ms quantisation decision
   stands; the findings record must state which).
-  — Status (2026-12-17, session paused before this is resolved): NOT closed.
-  Snapshot-side captured — PID 17616 (`powershell`), `GetProcessTimes`
-  FILETIME `134419394636737410` — but the ETW-side `CreateTime` of a process
-  whose `ProcessStart` landed inside a session was not successfully captured.
-  Root cause of the drag: the last capture run omitted the `logman query`
-  confirmation after `create`, so the session may not have been live when the
-  probe process started; the process's `ProcessStart` event was therefore
-  absent from the ETL (the 13 events mentioning 17616 were thread events —
-  EventID 3/4/5 — where `Execution ProcessID=17616` names the owning process,
-  not a ProcessStart). This is exactly the reference-doc §4 caveat "Kernel-
-  Process sees only processes started after session start". Resume recipe (do
-  NOT re-derive): `logman create … -p "Microsoft-Windows-Kernel-Process" …
-  -ets` → `logman update … -p "Microsoft-Windows-Kernel-Network" -ets` →
-  **`logman query SynSightExp4 -ets` (confirm two Provider blocks)** →
-  `Start-Process powershell -NoProfile -Command 'Start-Sleep -Seconds 60'
-  -PassThru` (record `$p.Id` + `$p.StartTime.ToFileTime()`) → `Start-Sleep 3` →
-  `logman stop -ets` → tracerpt `-of XML -y` → extract `CreateTime` for that
-  PID from a `Kernel-Process` EventID 1 (ProcessStart) event. The bit-identical
-  match of the two `CreateTime` values is the Pass evidence. The ETL itself is
-  unreadable on the Linux host — all parsing is tracerpt on the Windows side.
+  — RESOLVED (2026-12-17, exp4_complete_v2.ps1 one-shot): PASS — bit-identical
+  convergence. Snapshot side: probe PID 13596, `GetProcessTimes` FILETIME
+  `134419407443151548`. ETW side: `Kernel-Process` EventID 1 (ProcessStart) for
+  the same PID carried `CreateTime = 2026-12-17T00:25:44.315154800Z`. The two
+  are the same instant in two encodings: FILETIME → Unix-epoch conversion
+  (`ft/1e7 − 11644473600`) yields `2026-12-17T00:25:44.315155Z`, matching the
+  ETW string to the sub-microsecond (`.3151548`). So `(PID, CreateTime)` agrees
+  bit-for-bit between snapshot (`GetProcessTimes`) and stream (`Kernel-Process`
+  `ProcessStart`), and the `Kernel-Process` `CreateTime` is already the raw
+  100 ns FILETIME value — which **falsifies the windows-v1 Decision 4 rationale
+  parenthetical** "a raw 100 ns value cannot agree with the stream's value":
+  the raw value CAN and DOES agree (both paths read `EPROCESS.CreateTime`). The
+  10 ms quantisation decision itself is unaffected — it is a downstream
+  normalisation, not a convergence requirement. (Note: the earlier hand-run's
+  ETL-side absence was the reference-doc §4 caveat "Kernel-Process sees only
+  processes started after session start"; the one-shot script's provider-check
+  guard removed that failure mode.)
 
 ## 5. Findings record and decision
 
