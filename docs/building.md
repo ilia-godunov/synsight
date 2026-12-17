@@ -174,8 +174,9 @@ before a session starts; `check` reports the stream truth per elevation.
 - No libbpf, clang, bpftool or Linux headers are needed: the Linux backend
   and BPF pipeline are gated out under the CMake `WIN32` variable, and the
   Windows library links the Windows system libraries `iphlpapi`, `mincore`,
-  `advapi32` and `powrprof` (`advapi32` for the ETW session/consumer APIs,
-  `powrprof` for the resume re-anchor notification; `windows-v2` task 3.4).
+  `advapi32`, `tdh` and `powrprof` (`advapi32` for the ETW session/consumer
+  APIs, `tdh` for the TDH schema compiler (`windows-v2` Decision 3), `powrprof`
+  for the resume re-anchor notification; `windows-v2` task 3.4).
 
 ### Configure, build and test
 

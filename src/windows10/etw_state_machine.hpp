@@ -62,7 +62,7 @@
 #include <optional>
 #include <vector>
 
-#include "etw_parse.hpp"
+#include "etw_event_types.hpp"
 #include "platform_backend.hpp"
 #include "synsight/connection.hpp"
 

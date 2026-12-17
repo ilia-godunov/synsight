@@ -21,8 +21,7 @@
 #include <cstdint>
 #include <optional>
 
-#include "etw_parse.hpp"
-#include "etw_process_parse.hpp"
+#include "etw_event_types.hpp"
 
 namespace synsight::windows10 {
 

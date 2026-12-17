@@ -19,6 +19,7 @@
 #include <powrprof.h>
 #include <winternl.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -31,8 +32,11 @@
 #include <utility>
 #include <vector>
 
+#include "etw_layout_plan.hpp"
+#include "etw_payload_parser.hpp"
 #include "etw_pipeline.hpp"
 #include "iphlp_parse.hpp"
+#include "tdh_schema_compiler.hpp"
 
 namespace synsight::windows10 {
 
@@ -56,16 +60,6 @@ const GUID kernel_network_provider_guid = {
     0x7dd42a49, 0x5329, 0x4832, {0x8d, 0xfd, 0x43, 0xd9, 0x79, 0x15, 0x3a, 0x88}};
 const GUID kernel_process_provider_guid = {
     0x22fb2cd6, 0x0e7b, 0x422b, {0xa0, 0xc7, 0x2f, 0xad, 0x1f, 0xd0, 0xe7, 0x16}};
-
-// UNPINNED — the Kernel-Network manifest task values for
-// KERNEL_NETWORK_TASK_TCPIP / KERNEL_NETWORK_TASK_UDPIP. The spike's tracerpt
-// captures named the tasks but recorded neither the numeric descriptor Task
-// field nor the binary payload layouts; like the payload layouts (design.md
-// Decision 6), these values are manifest-specified and are pinned by the
-// slice-4 live-fixture capture (tasks.md 4.4). A wrong value here silences
-// network events, not misattributes them.
-constexpr std::uint16_t kernel_network_task_tcpip = 1000;
-constexpr std::uint16_t kernel_network_task_udpip = 1001;
 
 // The keyword mask the spike's `logman -p <provider>` enable used: all bits
 // set, so every event the manifest tags with a keyword matches (events with
@@ -127,6 +121,30 @@ TRACEHANDLE slot_to_trace_handle(void* slot) noexcept {
 
 bool same_guid(const GUID& lhs, const GUID& rhs) noexcept {
   return std::memcmp(&lhs, &rhs, sizeof(GUID)) == 0;
+}
+
+// Canonical 16-byte form of a provider GUID for EventLayoutPlanKey: Data1/
+// Data2/Data3 big-endian (network order), Data4 verbatim. The schema compiler
+// reverses this mapping when calling TDH (tdh_schema_compiler.cpp).
+std::array<std::uint8_t, 16> guid_to_layout_bytes(const GUID& guid) {
+  return {
+      static_cast<std::uint8_t>((guid.Data1 >> 24) & 0xff),
+      static_cast<std::uint8_t>((guid.Data1 >> 16) & 0xff),
+      static_cast<std::uint8_t>((guid.Data1 >> 8) & 0xff),
+      static_cast<std::uint8_t>(guid.Data1 & 0xff),
+      static_cast<std::uint8_t>((guid.Data2 >> 8) & 0xff),
+      static_cast<std::uint8_t>(guid.Data2 & 0xff),
+      static_cast<std::uint8_t>((guid.Data3 >> 8) & 0xff),
+      static_cast<std::uint8_t>(guid.Data3 & 0xff),
+      guid.Data4[0],
+      guid.Data4[1],
+      guid.Data4[2],
+      guid.Data4[3],
+      guid.Data4[4],
+      guid.Data4[5],
+      guid.Data4[6],
+      guid.Data4[7],
+  };
 }
 
 std::uint32_t enable_one_provider(TRACEHANDLE session_handle,
@@ -500,38 +518,61 @@ void EtwTransport::handle_event_record(const void* event_record) {
 
   const EVENT_HEADER& header = record->EventHeader;
   const auto* raw_payload = static_cast<const std::uint8_t*>(record->UserData);
-  const std::span<const std::uint8_t> payload =
+  const std::span<const std::uint8_t> raw_bytes =
       (raw_payload != nullptr && record->UserDataLength > 0)
           ? std::span<const std::uint8_t>(raw_payload, record->UserDataLength)
           : std::span<const std::uint8_t>();
+  const std::span<const std::byte> payload = std::as_bytes(raw_bytes);
   // EVENT_HEADER.TimeStamp is the session clock: QPC in this session mode
   // (Wnode.ClientContext = 1), the domain both providers share (Decision 1).
   const std::uint64_t qpc =
       static_cast<std::uint64_t>(header.TimeStamp.QuadPart);
+  const bool is_64_bit = (header.Flags & EVENT_HEADER_FLAG_64_BIT_HEADER) != 0;
+  const std::uint8_t version = header.EventDescriptor.Version;
 
   if (same_guid(header.ProviderId, kernel_process_provider_guid)) {
-    // Kernel-Process: EventID 1 = ProcessStart, 2 = ProcessStop (Decision 4).
+    // Kernel-Process: EventID 1 = ProcessStart, 2 = ProcessStop (Decision 4),
+    // decoded by executing the TDH-compiled plan for this record's key.
     const std::uint16_t event_id = header.EventDescriptor.Id;
-    if (event_id == 1 || event_id == 2) {
-      if (const std::optional<ProcessEvent> event =
-              decode_process_event(event_id, payload)) {
-        sink_->on_process_event(*event, qpc);
-      }
+    if (event_id != 1 && event_id != 2) {
+      return;
+    }
+    EventLayoutPlanKey key;
+    key.provider_guid = guid_to_layout_bytes(kernel_process_provider_guid);
+    key.event_id = event_id;
+    key.version = version;
+    key.is_64_bit = is_64_bit;
+    const std::optional<EventLayoutPlan> plan = compile_event_layout_plan(key);
+    if (!plan) {
+      return;
+    }
+    if (const std::optional<ProcessEvent> event =
+            decode_process_event(*plan, payload, event_id)) {
+      sink_->on_process_event(*event, qpc);
     }
     return;
   }
   if (same_guid(header.ProviderId, kernel_network_provider_guid)) {
-    // Kernel-Network: the task selects the TCPIP / UDPIP payload layout, the
-    // opcode selects the transition (Decision 3).
-    const std::uint16_t task = header.EventDescriptor.Task;
-    const std::uint8_t opcode = header.EventDescriptor.Opcode;
-    std::optional<NetworkTaskEvent> event;
-    if (task == kernel_network_task_tcpip) {
-      event = decode_tcpip_event(opcode, payload);
-    } else if (task == kernel_network_task_udpip) {
-      event = decode_udpip_event(opcode, payload);
+    // Kernel-Network: the EventId selects the family and opcode (Decision 3's
+    // map); an EventId outside the map is consumed with no plan compile and no
+    // record.
+    const std::uint16_t event_id = header.EventDescriptor.Id;
+    const std::optional<NetworkEventClassification> classification =
+        classify_network_event(event_id);
+    if (!classification || !classification->opcode) {
+      return;
     }
-    if (event) {
+    EventLayoutPlanKey key;
+    key.provider_guid = guid_to_layout_bytes(kernel_network_provider_guid);
+    key.event_id = event_id;
+    key.version = version;
+    key.is_64_bit = is_64_bit;
+    const std::optional<EventLayoutPlan> plan = compile_event_layout_plan(key);
+    if (!plan) {
+      return;
+    }
+    if (const std::optional<NetworkTaskEvent> event =
+            decode_network_event(*plan, payload, event_id)) {
       sink_->on_network_event(*event, qpc);
     }
   }

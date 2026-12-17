@@ -36,12 +36,12 @@ add_library(synsight STATIC
   # Platform-free Windows IP Helper table decoder (design.md Decision 7):
   # compiles unconditionally on every platform and is unit-tested on Linux CI.
   src/windows10/iphlp_parse.cpp
-  # Platform-free ETW payload decoders and clock conversion (windows-v2 slice
-  # 1, tasks 1.1-1.3): compile unconditionally on every platform and are
-  # unit-tested on Linux CI.
-  src/windows10/etw_parse.cpp
+  # Platform-free ETW layout-plan model and plan-executing payload parser plus
+  # clock conversion (windows-v2 slice 1; tasks 1.1/1.3 rewritten onto the
+  # TDH-schema-compiled EventLayoutPlan model, design.md Decision 3): compile
+  # unconditionally on every platform and are unit-tested on Linux CI.
+  src/windows10/etw_payload_parser.cpp
   src/windows10/etw_clock.cpp
-  src/windows10/etw_process_parse.cpp
   # windows-v2 slice 2: shared process identity quantisation, connection state
   # machine, process cache + temporal join, and pipeline composition (tasks
   # 2.1-2.3). Platform-free, unit-tested on Linux CI.
@@ -71,6 +71,9 @@ if(WIN32)
     src/windows10/iphlp_transport.cpp
     src/windows10/etw_transport.cpp
     src/windows10/etw_stream_source.cpp
+    # TDH schema compiler (design.md Decision 3): Windows-only, its body is
+    # wrapped in _WIN32 so the TU is empty on non-Windows hosts.
+    src/windows10/tdh_schema_compiler.cpp
     src/windows10/windows10_backend.cpp
     src/windows10/windows10_probe.cpp
   )
@@ -124,14 +127,16 @@ target_link_libraries(synsight PUBLIC Threads::Threads)
 # The Windows backend links the IP Helper API (design.md Decision 7),
 # mincore (QueryInterruptTime, clock_win32.cpp), advapi32 (the ETW session
 # and consumer APIs: StartTrace / EnableTraceEx2 / OpenTrace / ProcessTrace /
-# ControlTrace, windows-v2 task 3.4) and powrprof (PowerSettingRegisterNotification
-# for the resume re-anchor, windows-v2 design.md Decision 1 refinement 2):
-# Windows system libraries, no third-party dependency.
+# ControlTrace, windows-v2 task 3.4), tdh (TdhGetManifestEventInformation /
+# TdhGetEventInformation, windows-v2 Decision 3 schema compiler) and powrprof
+# (PowerSettingRegisterNotification for the resume re-anchor, windows-v2
+# design.md Decision 1 refinement 2): Windows system libraries, no third-party
+# dependency.
 # DEVIATION from the task-3.4 text ("advapi32 linked"): the resume re-anchor
 # the design names — PowerSettingRegisterNotification — lives in
 # PowrProf.dll, so powrprof is linked alongside advapi32.
 if(WIN32)
-  target_link_libraries(synsight PRIVATE iphlpapi mincore advapi32 powrprof)
+  target_link_libraries(synsight PRIVATE iphlpapi mincore advapi32 tdh powrprof)
 endif()
 
 # Everything below is Linux-only (design.md Decision 7): libbpf, clang-18,

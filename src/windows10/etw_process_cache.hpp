@@ -50,7 +50,7 @@
 #include <string>
 #include <vector>
 
-#include "etw_process_parse.hpp"
+#include "etw_event_types.hpp"
 #include "synsight/connection.hpp"
 
 namespace synsight::windows10 {

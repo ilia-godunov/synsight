@@ -37,23 +37,32 @@ table dies with the archive (the poc-v1/windows-v1 rule).
 
 ## 1. ETW payload decoders + clock conversion (`src/windows10/`, `tests/unit/`)
 
-- [ ] 1.1 Pure payload decoders for `KERNEL_NETWORK_TASK_TCPIP` /
+- [x] 1.1 Pure payload decoders for `KERNEL_NETWORK_TASK_TCPIP` /
   `KERNEL_NETWORK_TASK_UDPIP` (design.md Decision 3): opcode → transition kind,
   payload `PID`/`saddr`/`daddr`/`sport`/`dport` extraction, family projection.
   Platform-free, no Windows header. Verify: unit test on Linux against byte
   fixtures covering every opcode (`Connection attempted`/`accepted`,
   `Data sent`/`received`, `Disconnect issued`, UDP sent/received), both
-  families, network-order ports, LE pid. FALSIFIED BY 4.3 LIVE: the decoder's
-  opcode numbers and fixed 28/52-byte layout were wrong against real data
-  (see the 4.3 note below); the task is re-opened pending the decoder rewrite.
-  — Evidence (SUPERSEDED — falsified by the 4.3 live capture on Win10 22H2):
-  `unit.test_etw_parse` was green against the WRONG ground truth: it encoded
-  opcode numbers 10–15 and a fixed 28-byte v4 / 52-byte v6 layout, but live
-  capture proved the real opcode map (12=attempt, 15=accepted, 13=disconnect,
-  10/11=data, 18=protocol-copied-data; UDP 42/43) and a per-opcode payload
-  layout. The tick is therefore withdrawn; 1.1 re-opens and is re-ticked only
-  when the decoder is rewritten against the pinned layout (design.md Decision
-  3, corrected 2026-12-17).
+  families, network-order ports, LE pid. FALSIFIED BY 4.3 LIVE (the withdrawn
+  first tick): the hand-coded opcode numbers and fixed 28/52-byte layout were
+  wrong against real data; re-ticked after the rewrite onto the
+  TDH-schema-compiled plan architecture below.
+  — Evidence: `unit.test_etw_parse` green in verify.sh, rewritten against the
+  pinned layout (design.md Decision 3, corrected 2026-12-17): fixture
+  `EventLayoutPlan`s transcribed verbatim from the runtime TDH dump (all 22
+  Kernel-Network events, both families) execute over the live Win10 22H2
+  raw-hex UserData, asserting the PID@0/size@4 field order, network-order
+  addresses/ports, LE pid, the corrected opcode map (12=attempt, 15=accepted,
+  13=disconnect, 10/11=data; 14/16/17/18/49 consumed with no record; UDP
+  42→one UdpDatagram, 43 consumed), family read from the EventId never from
+  payload length, synthetic v6 fixtures with 16-byte Binary addresses
+  (26–32/34, 58/59), plan-key equality, and truncation → no record. The
+  Windows-only half (tdh_schema_compiler — TdhGetManifestEventInformation/
+  TdhGetEventInformation → plan, lazily cached; the etw_transport rekey —
+  provider GUID then plan by (EventId, Version, Is64Bit), the falsified
+  1000/1001 task constants deleted, tdh linked) is written-unverified on this
+  host and left for the post-push Windows CI job. Suite 35/35, clang-tidy
+  naming gate green, openspec validate 10/10.
 - [x] 1.2 QPC → `QueryInterruptTime` conversion (design.md Decision 1): the
   linear map `interrupt_ns(t) = IT0 + (t − QPC0)·1e9/qpf`, 128-bit intermediate
   (`_umul128`/`_udiv128` under MSVC, `unsigned __int128` otherwise; fixture
@@ -73,19 +82,27 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   ((delta%qpf)·1e9)/qpf`), not a `__int128` fixture path — QA's review caught
   the original `__int128` test reference as a Windows CI compile break (the
   test is registered on both hosts), fixed before the checkpoint commit.
-- [ ] 1.3 Process-event decoder: `Kernel-Process` EventID 1/2 → `ProcessID`,
+- [x] 1.3 Process-event decoder: `Kernel-Process` EventID 1/2 → `ProcessID`,
   `ProcessSequenceNumber`, `CreateTime`, `ImageName`. Verify: unit test on
-  Linux against byte fixtures, both event ids. FALSIFIED BY 4.3 TDH SCHEMA:
-  the hand-coded offsets are wrong (PSN sits at offset 4 in the versions that
-  carry it, not the trailing tail; ImageName is AnsiString on ProcessStop, not
-  UTF-16); the task re-opens and is rebuilt on the TDH-plan path (Decision 3/4).
-  — Evidence (SUPERSEDED — falsified by the runtime TDH schema dump): the
-  prior `unit.test_etw_process_parse` green was against hand-coded offsets
-  that do not match the real manifest: PSN is version-dependent (present only
-  in ProcessStart Ver 3 and ProcessStop Ver 2, at index 1/offset 4, UInt64),
-  and ImageName is UnicodeString on Start vs AnsiString on Stop. The tick is
-  withdrawn; 1.3 re-opens and is re-ticked when the decoder is rebuilt on the
-  TDH-schema-compiled plan (design.md Decision 3/4, corrected 2026-12-17).
+  Linux against byte fixtures, both event ids. FALSIFIED BY 4.3 TDH SCHEMA
+  (the withdrawn first tick): the hand-coded offsets were wrong (PSN sits at
+  offset 4 in the versions that carry it, not the trailing tail; ImageName is
+  AnsiString on ProcessStop, not UTF-16); re-ticked after the rebuild on the
+  TDH-plan path below.
+  — Evidence: `unit.test_etw_process_parse` green in verify.sh, rebuilt on the
+  TDH-plan path (design.md Decisions 3/4, corrected 2026-12-17): per-version
+  plans (Start Ver 0–3, Stop Ver 0–2) transcribed verbatim from the runtime
+  TDH dump; the live raw-hex fixtures parse with PSN at index 1/offset 4
+  (UInt64) only on the PSN-bearing versions (Start Ver 3, Stop Ver 2; absent
+  → 0), CreateTime as raw FILETIME, ImageName read per its runtime type —
+  UnicodeString NUL-terminated UTF-16LE on Start, AnsiString on Stop (the
+  live Stop name is the EPROCESS-truncated "copilotapp_pro", asserted as-is)
+  — the MandatoryLabel SID walk (S-1-16-8192), exact full-payload consumption
+  (420/420, 99/99), synthetic non-PSN versions, and truncation → no record.
+  The live bytes additionally falsified the old decoder's 2-byte string
+  length-prefix assumption (strings are NUL-terminated, no prefix) — recorded
+  here, not in the withdrawn note. Windows-only compiler half
+  written-unverified, left for the post-push Windows CI job.
 
 ## 2. Connection state machine + process cache (`src/windows10/`, `tests/unit/`)
 

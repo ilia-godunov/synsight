@@ -1,309 +1,493 @@
 // SPDX-License-Identifier: Apache-2.0
-// Task 1.3: the Microsoft-Windows-Kernel-Process EventID 1/2 decoder is a pure
-// function of bytes -> record, unit-tested on Linux against hand-built byte
-// fixtures for both event ids: LE pid, CreateTime as the raw 100 ns FILETIME
-// (the spike's real-world constant), UTF-16LE ImageName -> UTF-8 (non-ASCII
-// BMP + surrogate pair), ProcessSequenceNumber extracted on both, truncation,
-// malformed tails, and unknown event ids.
+// Task 1.3 (rewritten on the TDH-schema-compiled EventLayoutPlan model,
+// design.md Decision 4): the platform-free payload parser executes the
+// per-(EventId, Version) Kernel-Process plan layouts transcribed from the
+// runtime TDH dump over the live Win10 22H2 ProcessStart (Id=1 Ver=3) and
+// ProcessStop (Id=2 Ver=2) raw-hex fixtures plus synthetic non-PSN versions.
+// Covers per-version field sets, PSN presence only on Start Ver 3 / Stop Ver 2,
+// UnicodeString on Start vs AnsiString on Stop, SID parsing, full payload
+// consumption, truncation and unknown EventIds; also exercises every WireKind
+// (including Pointer 32/64 and length-prefixed Binary).
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
-#include "etw_process_parse.hpp"
+#include "etw_layout_plan.hpp"
+#include "etw_live_fixtures.hpp"
+#include "etw_payload_parser.hpp"
+#include "etw_plan_fixtures.hpp"
 #include "test_util.hpp"
 
 namespace {
 
+using etw_fixtures::append_ascii_nul;
+using etw_fixtures::append_sid;
+using etw_fixtures::append_u16_le;
+using etw_fixtures::append_u32_le;
+using etw_fixtures::append_u64_le;
+using etw_fixtures::append_utf16le_nul;
+using etw_fixtures::ascii_units;
+using etw_fixtures::byte_span;
 using synsight::windows10::decode_process_event;
+using synsight::windows10::DecodedPayload;
+using synsight::windows10::EventLayoutPlan;
+using synsight::windows10::execute_event_layout_plan;
+using synsight::windows10::PlanField;
 using synsight::windows10::ProcessEvent;
+using synsight::windows10::WireKind;
 
-// The spike exp-4 bit-identical FILETIME (findings.md): 2026-12-17
-// 00:25:44.315154800Z, the raw 100 ns value both GetProcessTimes and
-// Kernel-Process ProcessStart.CreateTime report.
-constexpr std::uint64_t spike_create_time = 134419407443151548ULL;
+constexpr std::int32_t live_pid = 23584;
+constexpr std::uint64_t live_psn = 119147;
+constexpr std::uint64_t live_create_time = 0x01dd8e717eed78b1ULL;
+constexpr const char* live_start_image =
+    "\\Device\\HarddiskVolume3\\Program Files (x86)\\Microsoft\\Copilot\\"
+    "Application\\copilotapp_proxy.exe";
+constexpr const char* live_stop_image = "copilotapp_pro";
+constexpr const char* live_package_full =
+    "Microsoft.MicrosoftOfficeHub_159.0.4402.55_neutral__8wekyb3d8bbwe";
+constexpr const char* live_package_app = "IdentityHelper";
 
-// --- Byte-blob builders (byte-stable, endian-explicit) ------------------------
-
-void append_u16_le(std::vector<std::uint8_t>& out, std::uint16_t value) {
-  out.push_back(static_cast<std::uint8_t>(value & 0xff));
-  out.push_back(static_cast<std::uint8_t>((value >> 8) & 0xff));
-}
-
-void append_u32_le(std::vector<std::uint8_t>& out, std::uint32_t value) {
-  out.push_back(static_cast<std::uint8_t>(value & 0xff));
-  out.push_back(static_cast<std::uint8_t>((value >> 8) & 0xff));
-  out.push_back(static_cast<std::uint8_t>((value >> 16) & 0xff));
-  out.push_back(static_cast<std::uint8_t>((value >> 24) & 0xff));
-}
-
-void append_u64_le(std::vector<std::uint8_t>& out, std::uint64_t value) {
-  for (std::size_t i = 0; i < 8; ++i) {
-    out.push_back(static_cast<std::uint8_t>((value >> (8 * i)) & 0xff));
+void check_names(const EventLayoutPlan& plan,
+                 std::initializer_list<std::string_view> expected) {
+  CHECK(plan.fields.size() == expected.size());
+  std::size_t index = 0;
+  for (const std::string_view name : expected) {
+    CHECK(plan.fields[index].name == name);
+    ++index;
   }
+  CHECK(plan.provider_guid == etw_fixtures::process_provider_guid);
+  CHECK(plan.is_64_bit);
 }
 
-// ETW manifest UnicodeString: 2-byte LE length prefix (count in BYTES)
-// followed by that many bytes of UTF-16LE code units.
-void append_utf16le(std::vector<std::uint8_t>& out,
-                    std::span<const std::uint16_t> code_units) {
-  append_u16_le(out, static_cast<std::uint16_t>(code_units.size() * 2));
-  for (const std::uint16_t unit : code_units) {
-    append_u16_le(out, unit);
+bool has_field(const EventLayoutPlan& plan, std::string_view name) {
+  for (const PlanField& field : plan.fields) {
+    if (field.name == name) {
+      return true;
+    }
   }
+  return false;
 }
-
-// Windows SID blob: 1-byte revision (1), 1-byte sub-authority count, 6-byte
-// identifier authority (NT authority = 5), then one u32 LE per sub-authority.
-void append_sid(std::vector<std::uint8_t>& out, std::uint8_t subauthority_count) {
-  out.push_back(1);  // revision
-  out.push_back(subauthority_count);
-  out.push_back(0);
-  out.push_back(0);
-  out.push_back(0);
-  out.push_back(0);
-  out.push_back(0);
-  out.push_back(5);
-  for (std::uint8_t i = 0; i < subauthority_count; ++i) {
-    append_u32_le(out, static_cast<std::uint32_t>(21 + i));
-  }
-}
-
-// ProcessStart (EventID 1) payload: PID u32 @0, CreateTime u64 @4,
-// ParentProcessID u32 @12, SessionID u32 @16, ImageName UnicodeString @20,
-// UserSID SID, CommandLine UnicodeString, ProcessSequenceNumber u64 LE.
-std::vector<std::uint8_t> make_process_start(
-    std::uint32_t pid, std::uint64_t create_time, std::uint32_t parent_pid,
-    std::uint32_t session_id, std::span<const std::uint16_t> image_name,
-    std::uint8_t sid_subauthority_count, std::span<const std::uint16_t> command_line,
-    std::uint64_t sequence_number) {
-  std::vector<std::uint8_t> payload;
-  append_u32_le(payload, pid);
-  append_u64_le(payload, create_time);
-  append_u32_le(payload, parent_pid);
-  append_u32_le(payload, session_id);
-  append_utf16le(payload, image_name);
-  append_sid(payload, sid_subauthority_count);
-  append_utf16le(payload, command_line);
-  append_u64_le(payload, sequence_number);
-  return payload;
-}
-
-// ProcessStop (EventID 2) payload: the fixed 92-byte head (PID u32 @0,
-// CreateTime u64 @4, ExitTime u64 @12, ExitCode u32 @20, TokenElevationType
-// u32 @24, HandleCount u32 @28, CommitCharge u64 @32, CommitPeakCharge u64 @40,
-// CPUCycleCount u64 @48, ReadOperationCount u64 @56, WriteOperationCount u64
-// @64, ReadTransferKiloBytes u64 @72, WriteTransferKiloBytes u64 @80,
-// HardFaultCount u32 @88), then ImageName UnicodeString @92, UserSID SID,
-// CommandLine UnicodeString, ProcessSequenceNumber u64 LE.
-std::vector<std::uint8_t> make_process_stop(
-    std::uint32_t pid, std::uint64_t create_time,
-    std::span<const std::uint16_t> image_name,
-    std::span<const std::uint16_t> command_line, std::uint64_t sequence_number,
-    std::uint8_t sid_subauthority_count) {
-  std::vector<std::uint8_t> payload;
-  append_u32_le(payload, pid);                    // 0
-  append_u64_le(payload, create_time);            // 4
-  append_u64_le(payload, create_time + 1);        // 12 ExitTime
-  append_u32_le(payload, 0x01020304);             // 20 ExitCode
-  append_u32_le(payload, 1);                      // 24 TokenElevationType
-  append_u32_le(payload, 42);                     // 28 HandleCount
-  append_u64_le(payload, 0x1111111111111111ULL);  // 32 CommitCharge
-  append_u64_le(payload, 0x2222222222222222ULL);  // 40 CommitPeakCharge
-  append_u64_le(payload, 0x3333333333333333ULL);  // 48 CPUCycleCount
-  append_u64_le(payload, 0x4444444444444444ULL);  // 56 ReadOperationCount
-  append_u64_le(payload, 0x5555555555555555ULL);  // 64 WriteOperationCount
-  append_u64_le(payload, 0x6666666666666666ULL);  // 72 ReadTransferKiloBytes
-  append_u64_le(payload, 0x7777777777777777ULL);  // 80 WriteTransferKiloBytes
-  append_u32_le(payload, 0x00000007);             // 88 HardFaultCount
-  append_utf16le(payload, image_name);            // 92 ImageName
-  append_sid(payload, sid_subauthority_count);
-  append_utf16le(payload, command_line);
-  append_u64_le(payload, sequence_number);
-  return payload;
-}
-
-// --- Fixtures ------------------------------------------------------------------
-
-// "C:\é中😀.exe": ASCII, a 2-byte BMP code point (é U+00E9), a 3-byte BMP code
-// point (中 U+4E2D), and a surrogate pair (U+1F600 = D83D DE00, 4-byte UTF-8).
-const std::vector<std::uint16_t> unicode_image = {
-    0x0043, 0x003a, 0x005c,              // "C:\"
-    0x00e9, 0x4e2d,                      // é, 中
-    0xd83d, 0xde00,                      // U+1F600
-    0x002e, 0x0065, 0x0078, 0x0065};     // ".exe"
-
-const std::string expected_unicode_image = std::string("C:\\") + "\xc3\xa9" +
-                                           "\xe4\xb8\xad" + "\xf0\x9f\x98\x80" +
-                                           ".exe";
-
-// "curl.exe --测试😀": contains non-ASCII code units and a surrogate pair so
-// skipping CommandLine proves the skip is byte-length based, not unit-count
-// based.
-const std::vector<std::uint16_t> unicode_command_line = {
-    0x0063, 0x0075, 0x0072, 0x006c, 0x002e, 0x0065, 0x0078, 0x0065,  // curl.exe
-    0x0020, 0x002d, 0x002d,                                          // " --"
-    0x6d4b, 0x8bd5, 0xd83d, 0xde00};                                 // 测试😀
-
-// "\Device\HarddiskVolume3\curl.exe" (the NT device path the kernel reports).
-const std::vector<std::uint16_t> ascii_image = {
-    0x005c, 0x0044, 0x0065, 0x0076, 0x0069, 0x0063, 0x0065, 0x005c,
-    0x0048, 0x0061, 0x0072, 0x0064, 0x0064, 0x0069, 0x0073, 0x006b,
-    0x0056, 0x006f, 0x006c, 0x0075, 0x006d, 0x0065, 0x0033, 0x005c,
-    0x0063, 0x0075, 0x0072, 0x006c, 0x002e, 0x0065, 0x0078, 0x0065};
-
-const std::string expected_ascii_image = "\\Device\\HarddiskVolume3\\curl.exe";
 
 // --- Tests ---------------------------------------------------------------------
 
-void test_process_start_event() {
-  const std::vector<std::uint8_t> payload = make_process_start(
-      4242, spike_create_time, 1234, 1, unicode_image, 2, unicode_command_line,
-      0x0102030405060708ULL);
-  const std::optional<ProcessEvent> event =
-      decode_process_event(1, std::span<const std::uint8_t>(payload));
-  CHECK(event.has_value());
-  CHECK(event->event_id == 1);
-  CHECK(event->pid == 4242);  // 0x1092 LE on the wire (BE would be 0x9210)
-  CHECK(event->create_time_100ns == spike_create_time);
-  CHECK(event->create_time_100ns == 134419407443151548ULL);
-  CHECK(event->process_sequence_number == 0x0102030405060708ULL);
-  CHECK(event->image_name == expected_unicode_image);
+void test_fixture_plans_match_tdh_dump() {
+  const EventLayoutPlan start_v0 = etw_fixtures::process_plan_for(1, 0);
+  check_names(start_v0, {"ProcessID", "CreateTime", "ParentProcessID",
+                         "SessionID", "ImageName"});
+  CHECK(start_v0.event_id == 1);
+  CHECK(start_v0.version == 0);
+  CHECK(start_v0.fields[1].kind == WireKind::UInt64);
+  CHECK(start_v0.fields[4].kind == WireKind::UnicodeString);
+
+  const EventLayoutPlan start_v1 = etw_fixtures::process_plan_for(1, 1);
+  check_names(start_v1, {"ProcessID", "CreateTime", "ParentProcessID",
+                         "SessionID", "Flags", "ImageName"});
+  CHECK(start_v1.fields[1].kind == WireKind::UInt64);
+  CHECK(start_v1.fields[4].kind == WireKind::UInt32);
+  CHECK(start_v1.fields[5].kind == WireKind::UnicodeString);
+
+  const EventLayoutPlan start_v2 = etw_fixtures::process_plan_for(1, 2);
+  check_names(start_v2, {"ProcessID", "CreateTime", "ParentProcessID",
+                         "SessionID", "Flags", "ImageName", "ImageChecksum",
+                         "TimeDateStamp", "PackageFullName",
+                         "PackageRelativeAppId"});
+  CHECK(start_v2.fields[1].kind == WireKind::UInt64);
+  CHECK(start_v2.fields[5].kind == WireKind::UnicodeString);
+  CHECK(start_v2.fields[8].kind == WireKind::UnicodeString);
+  CHECK(start_v2.fields[9].kind == WireKind::UnicodeString);
+
+  const EventLayoutPlan start_v3 = etw_fixtures::process_plan_for(1, 3);
+  check_names(start_v3, {"ProcessID", "ProcessSequenceNumber", "CreateTime",
+                         "ParentProcessID", "ParentProcessSequenceNumber",
+                         "SessionID", "Flags", "ProcessTokenElevationType",
+                         "ProcessTokenIsElevated", "MandatoryLabel", "ImageName",
+                         "ImageChecksum", "TimeDateStamp", "PackageFullName",
+                         "PackageRelativeAppId"});
+  CHECK(start_v3.version == 3);
+  CHECK(start_v3.fields[1].kind == WireKind::UInt64);
+  CHECK(start_v3.fields[2].kind == WireKind::UInt64);
+  CHECK(start_v3.fields[9].kind == WireKind::Sid);
+  CHECK(start_v3.fields[10].kind == WireKind::UnicodeString);
+
+  const EventLayoutPlan stop_v0 = etw_fixtures::process_plan_for(2, 0);
+  check_names(stop_v0, {"ProcessID", "CreateTime", "ExitTime", "ExitCode",
+                        "TokenElevationType", "HandleCount", "CommitCharge",
+                        "CommitPeak", "ImageName"});
+  CHECK(stop_v0.event_id == 2);
+  CHECK(stop_v0.fields[6].kind == WireKind::UInt64);
+  CHECK(stop_v0.fields[8].kind == WireKind::AnsiString);
+
+  const EventLayoutPlan stop_v1 = etw_fixtures::process_plan_for(2, 1);
+  check_names(stop_v1, {"ProcessID", "CreateTime", "ExitTime", "ExitCode",
+                        "TokenElevationType", "HandleCount", "CommitCharge",
+                        "CommitPeak", "CPUCycleCount", "ReadOperationCount",
+                        "WriteOperationCount", "ReadTransferKiloBytes",
+                        "WriteTransferKiloBytes", "HardFaultCount",
+                        "ImageName"});
+  CHECK(stop_v1.fields[1].kind == WireKind::UInt64);
+  CHECK(stop_v1.fields[9].kind == WireKind::UInt32);
+  CHECK(stop_v1.fields[14].kind == WireKind::AnsiString);
+
+  const EventLayoutPlan stop_v2 = etw_fixtures::process_plan_for(2, 2);
+  check_names(stop_v2, {"ProcessID", "ProcessSequenceNumber", "CreateTime",
+                        "ExitTime", "ExitCode", "TokenElevationType",
+                        "HandleCount", "CommitCharge", "CommitPeak",
+                        "CPUCycleCount", "ReadOperationCount",
+                        "WriteOperationCount", "ReadTransferKiloBytes",
+                        "WriteTransferKiloBytes", "HardFaultCount",
+                        "ImageName"});
+  CHECK(stop_v2.version == 2);
+  CHECK(stop_v2.fields[1].kind == WireKind::UInt64);
+  CHECK(stop_v2.fields[2].kind == WireKind::UInt64);
+  CHECK(stop_v2.fields[15].kind == WireKind::AnsiString);
+
+  // PSN is present only on Start Ver 3 and Stop Ver 2.
+  for (const std::uint8_t version : {0, 1, 2}) {
+    CHECK(!has_field(etw_fixtures::process_plan_for(1, version),
+                     "ProcessSequenceNumber"));
+  }
+  CHECK(has_field(etw_fixtures::process_plan_for(1, 3), "ProcessSequenceNumber"));
+  for (const std::uint8_t version : {0, 1}) {
+    CHECK(!has_field(etw_fixtures::process_plan_for(2, version),
+                     "ProcessSequenceNumber"));
+  }
+  CHECK(has_field(etw_fixtures::process_plan_for(2, 2), "ProcessSequenceNumber"));
 }
 
-void test_process_stop_event() {
-  const std::vector<std::uint8_t> payload = make_process_stop(
-      9001, 134419407443151549ULL, ascii_image, unicode_command_line,
-      0xfedcba9876543210ULL, 1);
+void test_live_process_start_fixture() {
+  const std::vector<std::uint8_t>& payload = etw_fixtures::process_start_id1_v3;
+  CHECK(payload.size() == 420);
+  const EventLayoutPlan plan = etw_fixtures::process_plan_for(1, 3);
+  const std::optional<DecodedPayload> decoded =
+      execute_event_layout_plan(plan, byte_span(payload));
+  CHECK(decoded.has_value());
+  CHECK(decoded->consumed_bytes == 420);
+  CHECK(decoded->consumed_bytes == payload.size());
+
+  CHECK(decoded->uint_field("ProcessID") == 23584);
+  CHECK(decoded->uint_field("ProcessSequenceNumber") == 119147);
+  CHECK(decoded->uint_field("CreateTime") == live_create_time);
+  CHECK(decoded->uint_field("ParentProcessID") == 1328);
+  CHECK(decoded->uint_field("ParentProcessSequenceNumber") == 15);
+  CHECK(decoded->uint_field("SessionID") == 1);
+  CHECK(decoded->uint_field("Flags") == 3);
+  CHECK(decoded->uint_field("ProcessTokenElevationType") == 3);
+  CHECK(decoded->uint_field("ProcessTokenIsElevated") == 0);
+  CHECK(decoded->text_field("MandatoryLabel") == std::string("S-1-16-8192"));
+  CHECK(decoded->text_field("ImageName") == std::string(live_start_image));
+  CHECK(decoded->uint_field("ImageChecksum") == 0x002e1fb4U);
+  CHECK(decoded->uint_field("TimeDateStamp") == 0x6b199f09U);
+  CHECK(decoded->text_field("PackageFullName") ==
+        std::string(live_package_full));
+  CHECK(decoded->text_field("PackageRelativeAppId") ==
+        std::string(live_package_app));
+
   const std::optional<ProcessEvent> event =
-      decode_process_event(2, std::span<const std::uint8_t>(payload));
+      decode_process_event(plan, byte_span(payload), 1);
+  CHECK(event.has_value());
+  CHECK(event->event_id == 1);
+  CHECK(event->pid == live_pid);
+  CHECK(event->process_sequence_number == live_psn);
+  CHECK(event->create_time_100ns == live_create_time);
+  CHECK(event->image_name == std::string(live_start_image));
+}
+
+void test_live_process_stop_fixture() {
+  const std::vector<std::uint8_t>& payload = etw_fixtures::process_stop_id2_v2;
+  CHECK(payload.size() == 99);
+  const EventLayoutPlan plan = etw_fixtures::process_plan_for(2, 2);
+  const std::optional<DecodedPayload> decoded =
+      execute_event_layout_plan(plan, byte_span(payload));
+  CHECK(decoded.has_value());
+  CHECK(decoded->consumed_bytes == 99);
+  CHECK(decoded->consumed_bytes == payload.size());
+
+  CHECK(decoded->uint_field("ProcessID") == 23584);
+  CHECK(decoded->uint_field("ProcessSequenceNumber") == 119147);
+  CHECK(decoded->uint_field("CreateTime") == live_create_time);
+  CHECK(decoded->uint_field("ExitCode") == 0);
+  CHECK(decoded->uint_field("TokenElevationType") == 3);
+  CHECK(decoded->uint_field("HandleCount") == 75);
+  CHECK(decoded->uint_field("CommitCharge") == 0x228000U);
+  CHECK(decoded->uint_field("CommitPeak") == 0x256000U);
+  CHECK(decoded->uint_field("CPUCycleCount") == 0x04a98210U);
+  CHECK(decoded->uint_field("ReadOperationCount") == 2);
+  CHECK(decoded->uint_field("WriteOperationCount") == 1);
+  CHECK(decoded->uint_field("ReadTransferKiloBytes") == 0);
+  CHECK(decoded->uint_field("WriteTransferKiloBytes") == 0);
+  CHECK(decoded->uint_field("HardFaultCount") == 0);
+  CHECK(decoded->text_field("ImageName") == std::string(live_stop_image));
+
+  const std::optional<ProcessEvent> event =
+      decode_process_event(plan, byte_span(payload), 2);
   CHECK(event.has_value());
   CHECK(event->event_id == 2);
-  CHECK(event->pid == 9001);
-  CHECK(event->create_time_100ns == 134419407443151549ULL);
-  CHECK(event->process_sequence_number == 0xfedcba9876543210ULL);
-  CHECK(event->image_name == expected_ascii_image);
+  CHECK(event->pid == live_pid);
+  CHECK(event->process_sequence_number == live_psn);
+  CHECK(event->create_time_100ns == live_create_time);
+  CHECK(event->image_name == std::string(live_stop_image));
+}
+
+void test_synthetic_non_psn_versions() {
+  // Start Ver 2: no ProcessSequenceNumber field -> unknown (0), UnicodeString
+  // ImageName followed by checksum/timestamps/package strings.
+  const std::vector<std::uint16_t> start_image_units =
+      ascii_units("\\Device\\HarddiskVolume3\\app.exe");
+  const std::vector<std::uint16_t> package_full_units =
+      ascii_units("Pkg_1.0_neutral__abc");
+  const std::vector<std::uint16_t> package_app_units = ascii_units("AppId");
+  std::vector<std::uint8_t> start_v2;
+  append_u32_le(start_v2, 777);                     // ProcessID
+  append_u64_le(start_v2, 0x0102030405060708ULL);   // CreateTime
+  append_u32_le(start_v2, 700);                     // ParentProcessID
+  append_u32_le(start_v2, 2);                       // SessionID
+  append_u32_le(start_v2, 1);                       // Flags
+  append_utf16le_nul(start_v2, start_image_units);  // ImageName
+  append_u32_le(start_v2, 0x11223344);              // ImageChecksum
+  append_u32_le(start_v2, 0x55667788);              // TimeDateStamp
+  append_utf16le_nul(start_v2, package_full_units);
+  append_utf16le_nul(start_v2, package_app_units);
+
+  const EventLayoutPlan start_plan = etw_fixtures::process_plan_for(1, 2);
+  const std::optional<DecodedPayload> start_decoded =
+      execute_event_layout_plan(start_plan, byte_span(start_v2));
+  CHECK(start_decoded.has_value());
+  CHECK(start_decoded->consumed_bytes == start_v2.size());
+  CHECK(start_decoded->text_field("PackageFullName") == std::string("Pkg_1.0_neutral__abc"));
+  CHECK(start_decoded->text_field("PackageRelativeAppId") == std::string("AppId"));
+
+  const std::optional<ProcessEvent> start_event =
+      decode_process_event(start_plan, byte_span(start_v2), 1);
+  CHECK(start_event.has_value());
+  CHECK(start_event->event_id == 1);
+  CHECK(start_event->pid == 777);
+  CHECK(start_event->process_sequence_number == 0);
+  CHECK(start_event->create_time_100ns == 0x0102030405060708ULL);
+  CHECK(start_event->image_name == "\\Device\\HarddiskVolume3\\app.exe");
+
+  // Stop Ver 1: no ProcessSequenceNumber; AnsiString ImageName.
+  std::vector<std::uint8_t> stop_v1;
+  append_u32_le(stop_v1, 888);                     // ProcessID
+  append_u64_le(stop_v1, 0x1112131415161718ULL);   // CreateTime
+  append_u64_le(stop_v1, 0x2122232425262728ULL);   // ExitTime
+  append_u32_le(stop_v1, 0x01020304);              // ExitCode
+  append_u32_le(stop_v1, 2);                       // TokenElevationType
+  append_u32_le(stop_v1, 123);                     // HandleCount
+  append_u64_le(stop_v1, 0x1000);                  // CommitCharge
+  append_u64_le(stop_v1, 0x2000);                  // CommitPeak
+  append_u64_le(stop_v1, 0x3000);                  // CPUCycleCount
+  append_u32_le(stop_v1, 4);                       // ReadOperationCount
+  append_u32_le(stop_v1, 5);                       // WriteOperationCount
+  append_u32_le(stop_v1, 6);                       // ReadTransferKiloBytes
+  append_u32_le(stop_v1, 7);                       // WriteTransferKiloBytes
+  append_u32_le(stop_v1, 8);                       // HardFaultCount
+  append_ascii_nul(stop_v1, "app.exe");            // ImageName
+
+  const EventLayoutPlan stop_plan = etw_fixtures::process_plan_for(2, 1);
+  const std::optional<DecodedPayload> stop_decoded =
+      execute_event_layout_plan(stop_plan, byte_span(stop_v1));
+  CHECK(stop_decoded.has_value());
+  CHECK(stop_decoded->consumed_bytes == stop_v1.size());
+  CHECK(stop_decoded->uint_field("ReadOperationCount") == 4);
+  CHECK(stop_decoded->uint_field("HardFaultCount") == 8);
+
+  const std::optional<ProcessEvent> stop_event =
+      decode_process_event(stop_plan, byte_span(stop_v1), 2);
+  CHECK(stop_event.has_value());
+  CHECK(stop_event->event_id == 2);
+  CHECK(stop_event->pid == 888);
+  CHECK(stop_event->process_sequence_number == 0);
+  CHECK(stop_event->create_time_100ns == 0x1112131415161718ULL);
+  CHECK(stop_event->image_name == "app.exe");
 }
 
 void test_truncation_returns_nullopt() {
-  const std::uint8_t start_subauthority_count = 2;
-  const std::vector<std::uint8_t> start = make_process_start(
-      4242, spike_create_time, 1234, 1, unicode_image, start_subauthority_count,
-      unicode_command_line, 0x0102030405060708ULL);
-  const std::size_t start_image_byte_count = unicode_image.size() * 2;
-  const std::size_t start_image_end = 20 + 2 + start_image_byte_count;
-  const std::size_t start_sid_size = 8 + 4 * start_subauthority_count;
-  const std::size_t start_command_line_body = start_image_end + start_sid_size + 2;
-
-  // Cut mid-ImageName: head (20) + length prefix (2) + 3 bytes of a declared
-  // longer string.
-  const std::vector<std::uint8_t> start_cut_image(
-      start.begin(), start.begin() + static_cast<std::ptrdiff_t>(20 + 2 + 3));
-  CHECK(!decode_process_event(1, std::span<const std::uint8_t>(start_cut_image)).has_value());
-  // Cut inside the SID blob (only 4 of its 16 bytes present).
-  const std::vector<std::uint8_t> start_cut_sid(
-      start.begin(), start.begin() + static_cast<std::ptrdiff_t>(start_image_end + 4));
-  CHECK(!decode_process_event(1, std::span<const std::uint8_t>(start_cut_sid)).has_value());
-  // Cut inside the CommandLine.
-  const std::vector<std::uint8_t> start_cut_command_line(
-      start.begin(), start.begin() + static_cast<std::ptrdiff_t>(start_command_line_body + 1));
-  CHECK(
-      !decode_process_event(1, std::span<const std::uint8_t>(start_cut_command_line)).has_value());
-  // Missing the last byte of the trailing ProcessSequenceNumber.
-  const std::vector<std::uint8_t> start_no_sequence(start.begin(), start.end() - 1);
-  CHECK(
-      !decode_process_event(1, std::span<const std::uint8_t>(start_no_sequence)).has_value());
-
-  // Short heads for both event ids, and an empty payload.
-  const std::vector<std::uint8_t> empty;
-  CHECK(!decode_process_event(1, std::span<const std::uint8_t>(empty)).has_value());
-  CHECK(!decode_process_event(2, std::span<const std::uint8_t>(empty)).has_value());
-  for (const std::size_t length : {std::size_t{0}, std::size_t{4}, std::size_t{19}}) {
-    const std::vector<std::uint8_t> start_head(
-        start.begin(), start.begin() + static_cast<std::ptrdiff_t>(length));
-    CHECK(!decode_process_event(1, std::span<const std::uint8_t>(start_head)).has_value());
-    CHECK(!decode_process_event(2, std::span<const std::uint8_t>(start_head)).has_value());
+  const std::vector<std::uint8_t>& start = etw_fixtures::process_start_id1_v3;
+  const EventLayoutPlan start_plan = etw_fixtures::process_plan_for(1, 3);
+  // Cut mid-PSN (10 bytes), mid-ImageName (100), before the ImageName NUL
+  // (248 and 249), and mid-PackageFullName (300).
+  for (const std::size_t length : {std::size_t{10}, std::size_t{100},
+                                   std::size_t{248}, std::size_t{249},
+                                   std::size_t{300}, std::size_t{419}}) {
+    std::vector<std::uint8_t> cut(start.begin(),
+                                  start.begin() + static_cast<std::ptrdiff_t>(length));
+    CHECK(!execute_event_layout_plan(start_plan, byte_span(cut)).has_value());
+    CHECK(!decode_process_event(start_plan, byte_span(cut), 1).has_value());
   }
+  const std::vector<std::uint8_t> empty;
+  CHECK(!decode_process_event(start_plan, byte_span(empty), 1).has_value());
 
-  // ProcessStop: short head (91 < 92), cut mid-ImageName at the 92-byte head
-  // boundary, and missing the last sequence byte.
-  const std::vector<std::uint8_t> stop = make_process_stop(
-      9001, 134419407443151549ULL, ascii_image, unicode_command_line,
-      0xfedcba9876543210ULL, 1);
-  const std::vector<std::uint8_t> stop_short_head(
-      stop.begin(), stop.begin() + 91);
-  CHECK(!decode_process_event(2, std::span<const std::uint8_t>(stop_short_head)).has_value());
-  const std::vector<std::uint8_t> stop_cut_image(
-      stop.begin(), stop.begin() + static_cast<std::ptrdiff_t>(92 + 2 + 3));
-  CHECK(!decode_process_event(2, std::span<const std::uint8_t>(stop_cut_image)).has_value());
-  const std::vector<std::uint8_t> stop_no_sequence(stop.begin(), stop.end() - 1);
-  CHECK(!decode_process_event(2, std::span<const std::uint8_t>(stop_no_sequence)).has_value());
-}
-
-void test_malformed_tail_returns_nullopt() {
-  const std::vector<std::uint8_t> start = make_process_start(
-      4242, spike_create_time, 1234, 1, unicode_image, 2, unicode_command_line,
-      0x0102030405060708ULL);
-
-  // A UnicodeString length prefix with an odd byte count is malformed.
-  std::vector<std::uint8_t> odd_prefix(start.begin(), start.begin() + 20);
-  append_u16_le(odd_prefix, 3);
-  odd_prefix.push_back(0x41);
-  odd_prefix.push_back(0x00);
-  odd_prefix.push_back(0x42);
-  CHECK(!decode_process_event(1, std::span<const std::uint8_t>(odd_prefix)).has_value());
-
-  // Unconsumed bytes after the trailing ProcessSequenceNumber are rejected.
-  std::vector<std::uint8_t> extra = start;
-  extra.push_back(0);
-  CHECK(!decode_process_event(1, std::span<const std::uint8_t>(extra)).has_value());
+  const std::vector<std::uint8_t>& stop = etw_fixtures::process_stop_id2_v2;
+  const EventLayoutPlan stop_plan = etw_fixtures::process_plan_for(2, 2);
+  // Cut mid-fixed-fields (50), at ImageName start (84), mid-AnsiString (90)
+  // and before its NUL terminator (98).
+  for (const std::size_t length : {std::size_t{50}, std::size_t{84},
+                                   std::size_t{90}, std::size_t{98}}) {
+    std::vector<std::uint8_t> cut(stop.begin(),
+                                  stop.begin() + static_cast<std::ptrdiff_t>(length));
+    CHECK(!execute_event_layout_plan(stop_plan, byte_span(cut)).has_value());
+    CHECK(!decode_process_event(stop_plan, byte_span(cut), 2).has_value());
+  }
+  CHECK(!decode_process_event(stop_plan, byte_span(empty), 2).has_value());
 }
 
 void test_unknown_event_id_returns_nullopt() {
-  const std::vector<std::uint8_t> start = make_process_start(
-      4242, spike_create_time, 1234, 1, unicode_image, 2, unicode_command_line,
-      0x0102030405060708ULL);
-  const std::uint32_t unknown_ids[] = {0, 3, 4, 255, 0xffffffffU};
-  for (const std::uint32_t event_id : unknown_ids) {
-    CHECK(!decode_process_event(event_id, std::span<const std::uint8_t>(start)).has_value());
+  const EventLayoutPlan start_plan = etw_fixtures::process_plan_for(1, 3);
+  const EventLayoutPlan stop_plan = etw_fixtures::process_plan_for(2, 2);
+  for (const std::uint32_t event_id : {0U, 3U, 4U, 255U, 0xffffffffU}) {
+    CHECK(!decode_process_event(start_plan,
+                                byte_span(etw_fixtures::process_start_id1_v3),
+                                event_id)
+               .has_value());
+    CHECK(!decode_process_event(stop_plan,
+                                byte_span(etw_fixtures::process_stop_id2_v2),
+                                event_id)
+               .has_value());
   }
+  // Missing required fields (empty plan) yields no record.
+  EventLayoutPlan empty = start_plan;
+  empty.fields.clear();
+  CHECK(!decode_process_event(empty, byte_span(etw_fixtures::process_start_id1_v3),
+                              1)
+             .has_value());
 }
 
-void test_empty_strings_and_minimal_sid() {
-  const std::vector<std::uint16_t> empty_units;
-  const std::vector<std::uint8_t> start = make_process_start(
-      1, spike_create_time, 0, 0, empty_units, 0, empty_units, 99);
-  const std::optional<ProcessEvent> start_event =
-      decode_process_event(1, std::span<const std::uint8_t>(start));
-  CHECK(start_event.has_value());
-  CHECK(start_event->event_id == 1);
-  CHECK(start_event->pid == 1);
-  CHECK(start_event->create_time_100ns == spike_create_time);
-  CHECK(start_event->image_name.empty());
-  CHECK(start_event->process_sequence_number == 99);
+void test_plan_executor_wire_kinds() {
+  // Every WireKind in one plan: integer widths, network-order kinds, 64-bit
+  // Pointer, UnicodeString, AnsiString, Sid, fixed Binary, length-prefixed
+  // Binary.
+  EventLayoutPlan plan;
+  plan.provider_guid = etw_fixtures::process_provider_guid;
+  plan.event_id = 99;
+  plan.is_64_bit = true;
+  plan.fields = {
+      etw_fixtures::make_field("u8", WireKind::UInt8, 1),
+      etw_fixtures::make_field("u16", WireKind::UInt16, 2),
+      etw_fixtures::make_field("u32", WireKind::UInt32, 4),
+      etw_fixtures::make_field("u64", WireKind::UInt64, 8),
+      etw_fixtures::make_field("net16", WireKind::NetworkUInt16, 2),
+      etw_fixtures::make_field("net32", WireKind::NetworkUInt32, 4),
+      etw_fixtures::make_field("ptr", WireKind::Pointer, 8),
+      etw_fixtures::make_field("text16", WireKind::UnicodeString, 0),
+      etw_fixtures::make_field("texta", WireKind::AnsiString, 0),
+      etw_fixtures::make_field("sid", WireKind::Sid, 0),
+      etw_fixtures::make_field("bin_fixed", WireKind::Binary, 3),
+      etw_fixtures::make_field("bin_var", WireKind::Binary, 0),
+  };
 
-  const std::vector<std::uint8_t> stop =
-      make_process_stop(2, 7, empty_units, empty_units, 123, 0);
-  const std::optional<ProcessEvent> stop_event =
-      decode_process_event(2, std::span<const std::uint8_t>(stop));
-  CHECK(stop_event.has_value());
-  CHECK(stop_event->event_id == 2);
-  CHECK(stop_event->pid == 2);
-  CHECK(stop_event->create_time_100ns == 7);
-  CHECK(stop_event->image_name.empty());
-  CHECK(stop_event->process_sequence_number == 123);
+  std::vector<std::uint8_t> payload;
+  etw_fixtures::append_u8(payload, 0xab);
+  append_u16_le(payload, 0x1234);
+  append_u32_le(payload, 0xdeadbeefU);
+  append_u64_le(payload, 0x0102030405060708ULL);
+  etw_fixtures::append_u16_be(payload, 0x1234);
+  etw_fixtures::append_bytes(payload, {0x0a, 0x09, 0x09, 0x03});
+  append_u64_le(payload, 0x0000000123456789ULL);
+  const std::vector<std::uint16_t> unicode = {0x0048, 0x00e9, 0xd83d, 0xde00};
+  append_utf16le_nul(payload, unicode);  // "Hé😀"
+  append_ascii_nul(payload, "ok");
+  append_sid(payload, 1, 16, {8192});
+  etw_fixtures::append_bytes(payload, {1, 2, 3});
+  append_u16_le(payload, 2);
+  etw_fixtures::append_bytes(payload, {0xaa, 0xbb});
+
+  const std::optional<DecodedPayload> decoded =
+      execute_event_layout_plan(plan, byte_span(payload));
+  CHECK(decoded.has_value());
+  CHECK(decoded->consumed_bytes == payload.size());
+  CHECK(decoded->uint_field("u8") == 0xab);
+  CHECK(decoded->uint_field("u16") == 0x1234);
+  CHECK(decoded->uint_field("u32") == 0xdeadbeefU);
+  CHECK(decoded->uint_field("u64") == 0x0102030405060708ULL);
+  CHECK(decoded->uint_field("net16") == 0x1234);     // big-endian 12 34
+  CHECK(decoded->uint_field("net32") == 0x0a090903U); // 10.9.9.3 octets
+  CHECK(decoded->uint_field("ptr") == 0x0000000123456789ULL);
+  CHECK(decoded->text_field("text16") == std::string("H\xc3\xa9\xf0\x9f\x98\x80"));
+  CHECK(decoded->text_field("texta") == std::string("ok"));
+  CHECK(decoded->text_field("sid") == std::string("S-1-16-8192"));
+  CHECK(decoded->bytes_field("bin_fixed") ==
+        (std::vector<std::uint8_t>{1, 2, 3}));
+  CHECK(decoded->bytes_field("bin_var") ==
+        (std::vector<std::uint8_t>{0xaa, 0xbb}));
+
+  // Multi-subauthority SID.
+  EventLayoutPlan sid_plan;
+  sid_plan.provider_guid = etw_fixtures::process_provider_guid;
+  sid_plan.is_64_bit = true;
+  sid_plan.fields = {etw_fixtures::make_field("sid", WireKind::Sid, 0)};
+  std::vector<std::uint8_t> sid_payload;
+  append_sid(sid_payload, 1, 5, {21, 1000, 2000});
+  const std::optional<DecodedPayload> sid_decoded =
+      execute_event_layout_plan(sid_plan, byte_span(sid_payload));
+  CHECK(sid_decoded.has_value());
+  CHECK(sid_decoded->consumed_bytes == sid_payload.size());
+  CHECK(sid_decoded->text_field("sid") == std::string("S-1-5-21-1000-2000"));
+
+  // Pointer width from is_64_bit: 4 bytes on x86, 8 bytes on x64.
+  EventLayoutPlan ptr32_plan;
+  ptr32_plan.provider_guid = etw_fixtures::process_provider_guid;
+  ptr32_plan.is_64_bit = false;
+  ptr32_plan.fields = {
+      etw_fixtures::make_field("ptr", WireKind::Pointer, 8),
+      etw_fixtures::make_field("after", WireKind::UInt32, 4),
+  };
+  std::vector<std::uint8_t> ptr32_payload;
+  append_u32_le(ptr32_payload, 0x11223344U);
+  append_u32_le(ptr32_payload, 0x55667788U);
+  const std::optional<DecodedPayload> ptr32_decoded =
+      execute_event_layout_plan(ptr32_plan, byte_span(ptr32_payload));
+  CHECK(ptr32_decoded.has_value());
+  CHECK(ptr32_decoded->consumed_bytes == 8);
+  CHECK(ptr32_decoded->uint_field("ptr") == 0x11223344U);
+  CHECK(ptr32_decoded->uint_field("after") == 0x55667788U);
+
+  // Variable-length truncation cases each fail with nullopt.
+  const auto fails = [](const std::vector<PlanField>& fields,
+                        const std::vector<std::uint8_t>& bytes) {
+    EventLayoutPlan field_plan;
+    field_plan.provider_guid = etw_fixtures::process_provider_guid;
+    field_plan.is_64_bit = true;
+    field_plan.fields = fields;
+    return !execute_event_layout_plan(field_plan, byte_span(bytes)).has_value();
+  };
+  // UnicodeString without a NUL terminator.
+  CHECK(fails({etw_fixtures::make_field("s", WireKind::UnicodeString, 0)},
+              {0x48, 0x00, 0x69, 0x00}));
+  // AnsiString without a NUL terminator.
+  CHECK(fails({etw_fixtures::make_field("s", WireKind::AnsiString, 0)},
+              {'o', 'k'}));
+  // Sid truncated in header and in sub-authorities.
+  CHECK(fails({etw_fixtures::make_field("s", WireKind::Sid, 0)}, {1, 1, 0, 0}));
+  CHECK(fails({etw_fixtures::make_field("s", WireKind::Sid, 0)},
+              {1, 1, 0, 0, 0, 0, 0, 5, 21, 0, 0}));
+  // Fixed Binary truncated by one byte.
+  CHECK(fails({etw_fixtures::make_field("b", WireKind::Binary, 3)}, {1, 2}));
+  // Length-prefixed Binary with a missing length prefix or a short body.
+  CHECK(fails({etw_fixtures::make_field("b", WireKind::Binary, 0)}, {1}));
+  CHECK(fails({etw_fixtures::make_field("b", WireKind::Binary, 0)},
+              {4, 0, 0xaa, 0xbb}));
+  // Pointer truncated (64-bit and 32-bit widths).
+  CHECK(fails({etw_fixtures::make_field("p", WireKind::Pointer, 8)},
+              {1, 2, 3, 4, 5, 6, 7}));
+  CHECK(fails({etw_fixtures::make_field("p", WireKind::Pointer, 0)},
+              {1, 2, 3}));
 }
 
 }  // namespace
 
 int main() {
-  test_process_start_event();
-  test_process_stop_event();
+  test_fixture_plans_match_tdh_dump();
+  test_live_process_start_fixture();
+  test_live_process_stop_fixture();
+  test_synthetic_non_psn_versions();
   test_truncation_returns_nullopt();
-  test_malformed_tail_returns_nullopt();
   test_unknown_event_id_returns_nullopt();
-  test_empty_strings_and_minimal_sid();
+  test_plan_executor_wire_kinds();
   return 0;
 }

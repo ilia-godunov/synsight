@@ -39,9 +39,8 @@
 #include <string>
 #include <vector>
 
-#include "etw_parse.hpp"
+#include "etw_event_types.hpp"
 #include "etw_process_cache.hpp"
-#include "etw_process_parse.hpp"
 #include "etw_state_machine.hpp"
 #include "platform_backend.hpp"
 
