@@ -347,3 +347,21 @@ line plus the three table rows.
 
 Status: **pending** — the result of this analysis is recorded here after the
 first windows-v2 implementer slice.
+
+### 2026-12-17 — Pushed unverified code with no receipt path for its CI result
+
+The orchestrator pushed checkpoint `2ae2c9d` — the Windows-only TDH half
+("written, unverified", so the CI job is its first compile) — and reported
+"CI queued, will report on completion", but had set up no mechanism to
+receive that completion. A background push emits no CI notification; no
+`gh run watch` was started and no poll scheduled. CI ran ~2 minutes and went
+red (one C2664 in the new `tdh_schema_compiler.cpp`), and the orchestrator
+only learned of it when the owner asked "why is CI red". The owner caught
+the failure first. Root cause: "I'll report when it finishes" is a promise,
+not a mechanism — a pushed unverified commit needs an active receipt path
+(background `gh run watch <id> --exit-status --interval 10` with
+`notify=true`), not prose. The owner then gave the standing instruction to
+record process findings like this in this file rather than leaving them in
+chat. Status: **resolved** — the `gh run watch` receipt path was approved and
+the rule is in the delegation skill; this entry is the first written under
+the standing instruction.
