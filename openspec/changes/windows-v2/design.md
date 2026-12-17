@@ -40,7 +40,10 @@ throughout and not re-argued here):
   (ADR-0018/0020).
 - C++ style per ADR-0014/0017; `include/synsight/` stays platform-free
   (ADR-0007); the parser/transport split that made the windows-v1 IP Helper
-  parsers verifiable on Linux CI is the model for the ETW decoders.
+  parsers verifiable on Linux CI is the model for the ETW pipeline, extended
+  with one Windows-only schema compiler whose output — an OS-independent
+  `EventLayoutPlan` — is what the Linux-testable parser executes
+  (Decision 3).
 
 The spike's five corrections to the reference doc (findings.md) are adopted
 as facts: the events are `KERNEL_NETWORK_TASK_TCPIP` / `KERNEL_NETWORK_TASK_UDPIP`
@@ -59,7 +62,8 @@ Design-level goals:
 - A real ETW stream behind the seam with **no public API change**: the core,
   the data model, the JSONL schema and the Linux path are untouched.
 - Everything decidable without a Windows host is a pure function tested on
-  Linux CI against byte fixtures: the payload decoders, the QPC→ns clock
+  Linux CI against byte fixtures: the payload parser (executing TDH-compiled
+  plans over `(plan, raw UserData)` fixtures), the QPC→ns clock
   conversion, the connection state machine and the process cache (with
   injected clocks). Everything that can only be wrong on Windows (live API
   behaviour) sits behind a thin transport exercised through the human bridge
@@ -90,11 +94,16 @@ One real-time ETW session (QPC session clock, `ClientContext = 1`), two
 providers (`Kernel-Network`, `Kernel-Process`), one consumer:
 
 ```
-  session (QPC) ──EVENT_RECORD──► pure payload decoders ──► state machine ──┐
-        │                             (opcode → kind,     (Decision 3/4)    ├─► BackendRecord
-        │                              PID/addr/port)                        │      (seam)
-        └────────────────────────► process cache ───────────────────────────┘
+  session (QPC) ──EVENT_RECORD──► payload parser ──► state machine ──┐
+        │                         (executes the EventLayoutPlan,  (Decision 3/4) ├─► BackendRecord
+        │                          PID/addr/port extraction)                    │      (seam)
+        └────────────────────────► process cache ──────────────────────────────┘
                                    (temporal join, tombstone; Decision 5)
+
+  TDH schema compiler (Windows-only, Decision 3):
+  TdhGetManifestEventInformation / TdhGetEventInformation →
+  EventLayoutPlan, keyed (ProviderGuid, EventId, Version, Is64Bit);
+  compiled lazily per key, cached.
 ```
 
 The collector thread blocks in `ProcessTrace` (the real-time consumer's
@@ -107,9 +116,10 @@ clock re-anchor — runs at a 1 s cadence (the Linux consumer's
 `reap_interval_ms` precedent) from a companion timer, since `ProcessTrace`
 itself has no idle wake.
 
-All decoding, the state machine and the cache are pure, platform-free
-components with injected time; the only Windows-only code is the session
-lifecycle (create, enable, open, control) and the two seeds (`NtQuerySystemInformation`,
+The payload parser, the state machine and the cache are pure, platform-free
+components with injected time; the only Windows-only code is the TDH schema
+compiler (plan compilation, Decision 3), the session lifecycle (create,
+enable, open, control) and the two seeds (`NtQuerySystemInformation`,
 `QueryPerformanceCounter`/`QueryInterruptTime`).
 
 ## Decisions
@@ -253,34 +263,98 @@ establishment anyway). On `EventsLost` the attempt table is flushed, because
 a lost attempt makes annotation unreliable in exactly this direction
 (Decision 4).
 
-### 3. The connection state machine
+### 3. Payload decoding (TDH-schema-compiled plans) and the connection state machine
+
+**Payload decoding: TDH-schema-compiled layout plans.** The hand-coded
+fixed-offset decoder was falsified by the slice-4 live verification (the
+withdrawn 1.1 tick in tasks.md): its opcode map, its task constants and its
+fixed-length assumptions did not match real wire data. Wire types recalled
+from memory diverged from the real manifest — the `connid`-as-pointer error
+is the recorded instance (the manifest declares `win:UInt32`) — which is
+exactly why recalled offsets are never the schema source again. The sole
+source of schema is TDH at runtime. Mechanics: a Windows-only **schema
+compiler** (`tdh_schema_compiler`) turns `TRACE_EVENT_INFO` (via
+`TdhGetManifestEventInformation` / `TdhGetEventInformation`) into an
+OS-independent **`EventLayoutPlan`** keyed by
+`(ProviderGuid, EventId, Version, Is64Bit)`; a pure C++20 **parser**
+(`payload_parser`) executes the plan over `std::span<const std::byte>`. Plans
+are compiled lazily on first sight of a key and cached; the parser is
+platform-free and fixture-tested on Linux CI against `(plan, raw UserData)`
+pairs, while the compiler is thin Windows glue exercised through the human
+bridge. No hand-transcribed offset reaches the parser.
+
+**Plan model and the two-provider split.** A plan is a sequence of fields,
+each carrying a `WireKind`: fixed-width integer (`UInt8/16/32/64`,
+little-endian), network-order word (addresses and ports), `Pointer` (width 4
+on x86 / 8 on x64, taken from `EVENT_HEADER_FLAG_64_BIT_HEADER`), and the
+variable-length kinds (`UnicodeString`, `AnsiString`, `SID`, length-prefixed
+`Binary`) consumed by a cursor walker.
+
+- **Kernel-Network** — fixed-width only, and independent of
+  `EVENT_HEADER_FLAG_64_BIT_HEADER`: no pointer or variable-length field in
+  any template (reference manifest `reference/kernel-network-manifest.xml`).
+  Three TCP shapes: the base `PID, size, daddr, saddr, dport, sport, seqnum,
+  connid` (`Datareceived.Args` — also the template of disconnect,
+  retransmit, reconnect and both UDP data events), `Datasent.Args` adding
+  `startime, endtime`, and `Connectionattempted.Args` (also the accepted
+  template) adding `mss, sackopt, tsopt, wsopt, rcvwin, rcvwinscale,
+  sndwinscale` before `seqnum`/`connid`. Field order is `PID@0, size@4,
+  daddr, saddr, dport, sport, <tail>, seqnum, connid` — the falsified code
+  read `size@0, PID@4`, an inversion the implementer's rewrite corrects.
+  Byte order: everything little-endian except `saddr`, `daddr`, `sport`,
+  `dport`, which are network order. `connid` is `win:UInt32`, not a pointer.
+  The connection-failure events (TCP 17, UDP 49) share a distinct template:
+  `Proto(UInt16), FailureCode(UInt16)` — no PID, no addresses.
+- **Kernel-Process** — its templates contain `win:Pointer` fields
+  (TDH_INTYPE_POINTER; width from `Is64Bit`) plus variable-length fields
+  (`UnicodeString`/`AnsiString`/`SID`); the `Pointer` kind and the
+  variable-length walker exist for this provider.
+
+**Events are keyed by EventId, not by (task, opcode).** The EventId carries
+the address family: TCPv4 10–18, TCPv6 26–32 and 34 (the manifest declares no
+EventId 33), UDPv4 42/43/49, UDPv6 58/59 (the manifest declares no v6 analog
+of the failure event; the v4→v6 offset pattern would suggest 65, which is
+absent and therefore not consumed). IPv4 `daddr`/`saddr` are `win:UInt32`;
+IPv6 are `win:Binary` (16 bytes). The family is read from the EventId, never
+inferred from payload length — the falsified decoder's fixed 28/52-byte gate
+rejected the extended shapes outright (Data sent is 36 v4 / 60 v6 bytes;
+attempt and accepted are 44 v4 / 68 v6, per the templates above) and is gone.
+The transport routes by provider GUID as today, then looks up the plan by the
+record's `(EventId, Version, Is64Bit)`; the per-opcode semantics below are
+the map's classification layer on top of that plan.
 
 **Opcode → `BackendRecord` map.** The task and opcode numbers are
-live-verified (the slice-4 capture, Win10 22H2 build 19045: the
-Kernel-Network manifest plus `logman`/`tracerpt` named and `-lr` renders over
-the HTTPS, explicit connect+close, RST+reconnect and UDP captures, matched
-by payload signature and event counts). `KERNEL_NETWORK_TASK_TCPIP` is task
-10, `KERNEL_NETWORK_TASK_UDPIP` is task 11; the TCP rows below are task 10
-and the UDP rows task 11.
+manifest-pinned: the committed reference manifest
+(`reference/kernel-network-manifest.xml`, the ground truth for payload
+schema) declares `KERNEL_NETWORK_TASK_TCPIP` as task 10 and
+`KERNEL_NETWORK_TASK_UDPIP` as task 11 and the opcode tables below; the
+slice-4 live capture corroborates the subset it observed and falsified the
+**code's** constants — the transport's placeholder task constants (1000/1001)
+and the decoder's opcode map (10–15, UDP 10/11), both corrected by the
+implementer's rewrite. The TCP rows below are task 10 and the UDP rows task
+11; the map covers every opcode the manifest declares for the two tasks.
 
 | Opcode | Record | Notes |
 | --- | --- | --- |
 | `Connection attempted` (12) | `TcpTransition{Attempt}` | Every occurrence — a failed attempt is reported as the attempt and nothing more (`tcp-events` "Failed attempt": no establishment follows). Projected `TcpState::SynSent`. |
 | `Connection accepted` (15) | `TcpTransition{Established}` | Only when attempt-annotated (Decision 2) and not yet reported in the current lifecycle. Projected `Established`. |
 | `Disconnect issued` (13) | `TcpTransition{Close}` | Always reported, even after a prior close (no dedup flag). Projected `Closed`. |
-| `Data sent` (10) / `Data received` (11) / `Protocol copied data on behalf of user` (18) | — | Consumed; no lifecycle transition. `Protocol copied data on behalf of user` is a data-path event this design did not previously name; it is classified consumed on the same basis as the other data events. |
+| `Data sent` (10) / `Data received` (11) / `Data retransmitted` (14) / `Protocol copied data on behalf of user` (18) | — | Consumed; no lifecycle transition. `Data retransmitted` and `Protocol copied data on behalf of user` are data-path events, classified consumed on the same basis as `Data sent`/`Data received`. |
+| `TCP connection attempt failed` (17) | — | Consumed; no transition. Its distinct template carries only `Proto(UInt16), FailureCode(UInt16)` — no PID, no addresses — so it can neither enter nor annotate the attempt table; the user-visible failure signal is the attempt (12) with no establishment following. |
 | UDP `Data sent over UDP` (42) | `UdpDatagram` | One record per event; the core aggregates flows (udp-flows). Projected `TcpState::Unknown` (the Linux projection). |
-| UDP `Data received over UDP` (43) | — | Consumed; see the brief-vs-spec note in the report: `udp-flows` is outbound-only and the Linux backend emits only the send path. |
+| UDP `Data received over UDP` (43) | — | Consumed; `udp-flows` is outbound-only and the Linux backend emits only the send path. |
+| UDP `UDP connection attempt failed` (49) | — | Consumed; no transition. The same `Proto, FailureCode` template as TCP 17 — no PID, no addresses. |
 
-**`Reconnect attempted` — unverified surface, deliberately outside the map.**
-Not observed in any live capture (normal HTTPS, explicit connect+close,
-RST+reconnect cycles, UDP): its numeric value and even its existence on this
-platform are unconfirmed. The state machine does not depend on it — a
-reconnect re-emits `Connection attempted` (12), and a fresh attempt already
-resets `established_reported = false` (below), so the lifecycle reset needs
-no Reconnect opcode. No numeric value is assigned and nothing consumes it;
-it is carried as unverified surface (Decision 6) rather than assumed to
-exist.
+**`Reconnect attempted` (16) — manifest-declared, unobserved, deliberately
+outside the map.** The manifest declares opcode 16 (`Reconnectattempted.`,
+base payload shape); no live capture on this platform has observed it being
+emitted (normal HTTPS, explicit connect+close, RST+reconnect cycles, UDP — a
+reconnect re-emits `Connection attempted` (12) in every capture). The state
+machine does not depend on it: a fresh attempt already resets
+`established_reported = false` (below), so the lifecycle reset needs no
+Reconnect opcode. Nothing consumes it; it stays unverified surface
+(Decision 6) — a manifest-pinned value with no observed emission, not an
+assumed opcode.
 
 The fixed `TcpState` projections are a documented fidelity note: the Linux
 close carries the state the kernel entered (`FIN_WAIT1` etc.); ETW's opcode
@@ -471,32 +545,32 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   measured skew recorded in `tasks.md`. The measurement **sizes W**
   (Decision 4's tombstone): `W = max(measured skew, stamp fuzz)` capped at
   the spike's 15 s window, replacing the provisional value.
-- **Unpinned payload layouts — the v4 network layout is now live-pinned; the
-  still-unpinned set is v6, the Kernel-Process tail, and the Reconnect
-  opcode.** The design is family-agnostic by construction: decoders project
-  both families losslessly into `IpAddress` (v4 in `bytes[0..3]`, v6 in all
-  16, v4-mapped-v6 kept canonical `::ffff:a.b.c.d` — the `connection.hpp`
-  convention the windows-v1 IP Helper parsers already implement), the
-  state-machine key includes the family, and the direction rule is
-  family-independent. The slice-4 live capture (the human-bridge task, Win10
-  22H2 build 19045) pinned the **v4 network-event layout per opcode** — the
-  field sets recorded in Decision 3: the base
-  `PID, size, daddr, saddr, dport, sport, seqnum, connid` shape (data
-  received, disconnect, protocol-copied-data, and both UDP opcodes),
-  `Data sent` adding
-  `startime, endtime`, and `Connection attempted`/`accepted` carrying the
-  extended `mss, sackopt, tsopt, wsopt, rcvwin, rcvwinscale, sndwinscale`
-  tail before `seqnum`/`connid` — together with the **task and opcode
-  numbers** (TCPIP task 10, UDPIP task 11; opcodes per the Decision 3 map).
-  The captured bytes become the fixtures the Linux-run decoder tests consume.
-  Still specified-but-unpinned — not observed in any live capture,
-  manifest-specified and semantically corroborated only: the **v6
-  network-event layout**, the **Kernel-Process tail** (the UnicodeString
-  length-prefix encoding, the SID blob shape, the `ProcessSequenceNumber`
-  position/type), and the **`Reconnect attempted` opcode value** (never
-  observed; unconfirmed on this platform — Decision 3). Those three are
-  pinned by a further live-fixture capture the next time the human bridge is
-  available; until then they are treated as specified-but-unpinned.
+- **Unpinned payload layouts — replaced by the plan architecture; the
+  unverified surface shrinks to Reconnect emission and the Kernel-Process
+  templates.** Under Decision 3's TDH-compiled plans no payload layout is
+  hand-pinned at all: the schema source is TDH at runtime, and the committed
+  reference manifest (`reference/kernel-network-manifest.xml`) is the ground
+  truth this document reasons from. The slice-4 capture's role changes with
+  it: the live bytes cross-check the manifest — and falsified the earlier
+  hand-coded decoder (the withdrawn 1.1 tick) — but the Linux-run fixtures
+  are now `(EventLayoutPlan, raw UserData)` pairs, not captured bytes alone.
+  The Kernel-Network **v4 and v6** field sets are manifest-pinned: the v6
+  templates (`Datasent.26Args` / `Datareceived.27Args` /
+  `Connectionattempted.28Args`) use `win:Binary` 16-byte addresses with the
+  family carried by the EventId (26–32 and 34) — the earlier plan to pin v6
+  by a further capture is obsolete. The design stays family-agnostic by
+  construction: the parser projects both families losslessly into
+  `IpAddress` (v4 in `bytes[0..3]`, v6 in all 16, v4-mapped-v6 kept
+  canonical `::ffff:a.b.c.d` — the `connection.hpp` convention the
+  windows-v1 IP Helper parsers already implement), the state-machine key
+  includes the family, and the direction rule is family-independent. What
+  remains unverified on this platform: (i) whether `Reconnect attempted`
+  (manifest 16) is ever **emitted** — no capture has observed it — and (ii)
+  the Kernel-Process templates' semantics: they contain `win:Pointer` fields
+  (width per `EVENT_HEADER_FLAG_64_BIT_HEADER`) and variable-length fields
+  (`UnicodeString`/`AnsiString`/`SID`); TDH names and sizes those fields,
+  and the live verification measures what the parser reads from them. Both
+  stay live-bridge items (4.3/4.4), not design blockers.
 - **Tombstone sizing — measured, not assumed** (above).
 - **`Performance Log Users` and Windows 11 — carried as residuals.** Untested
   in the spike; the verified floor is Administrator on Win10 22H2. The
@@ -552,10 +626,20 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   divergence is reported to the orchestrator (see the report), not silently
   left.
 - **[Risk] The human-bridge loop is slow.**
-  → Everything decidable off-host — decoders, clock conversion, state
-  machine, cache with injected time — is fixture-tested on Linux CI and the
-  Windows job; the live step is deliberately small (Decision 6's captures
-  plus the containment run).
+  → Everything decidable off-host — the plan-executing parser, clock
+  conversion, state machine, cache with injected time — is fixture-tested on
+  Linux CI and the Windows job; the live step is deliberately small
+  (Decision 6's captures plus the containment run).
+- **[Risk] Plan compilation is Windows-only and lazy.** Plans compile on the
+  consumer thread at first sight of an unknown
+  `(ProviderGuid, EventId, Version, Is64Bit)`; a TDH failure (manifest not
+  loaded, buffer sizing) leaves those events undecodable.
+  → The Kernel-Network manifest's ~20 events make the steady state one
+  compilation per EventId, cached thereafter; the key includes
+  `ProviderGuid` and `Version` so a provider version change re-compiles
+  instead of mis-decoding; a TDH failure surfaces through the un-attributed
+  mark / `dropped_os_buffer()`, never a silent decode-guess (the "never
+  fabricate" rule, Decision 4).
 
 ## Open Questions
 
@@ -566,9 +650,11 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   measured values as the concrete acceptance record in `tasks.md`.
 - **`W`'s final value** — set by the containment measurement; provisional
   15 s until then.
-- **Payload layouts** — the v4 network-event layout (per-opcode field sets,
-  Decision 3) and the task/opcode numbers are pinned by the slice-4 live
-  fixture capture (Decision 6). Still specified-but-unpinned until a further
-  live capture: the v6 network-event layout, the Kernel-Process tail
-  (UnicodeString length prefix, SID blob shape, `ProcessSequenceNumber`
-  position/type) and the `Reconnect attempted` opcode value.
+- **Payload layouts** — settled by the plan architecture (Decision 3): the
+  task values (10/11), the opcode map, the per-EventId templates, the field
+  order (`PID@0, size@4`) and the EventId/family sets (TCPv4 10–18, TCPv6
+  26–32 and 34, UDPv4 42/43/49, UDPv6 58/59) are manifest-pinned from the
+  committed reference manifest, with `TdhGetManifestEventInformation` /
+  `TdhGetEventInformation` as the runtime source. The remaining live-bridge
+  items: `Reconnect attempted` (16) emission (never observed) and the
+  Kernel-Process templates' pointer/variable-length semantics (Decision 6).
