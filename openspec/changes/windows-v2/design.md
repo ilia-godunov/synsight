@@ -154,7 +154,7 @@ seam's `ts_ns` fields are the product domain — the core must never see QPC.
    only be stamped after enable, so the anchor precedes the first possible
    event): read the pair twice — `(QPC0, IT0)` and `(QPC1, IT1)` — verify the
    two pairs agree linearly within a small bound (|(IT1−IT0) −
-   (QPC1−QPC0)·qpf·100/1e9| ≪ ms), and take the first pair. The double read
+   floor((QPC1−QPC0)·1e9/qpf)| ≤ 1 ms), and take the first pair. The double read
    bounds the read skew to microseconds and detects an anchor straddling a
    suspend episode. `qpf` comes from `QueryPerformanceFrequency()`, and the
    live verification cross-checks it against the session's `PerfFreq`.
@@ -319,7 +319,13 @@ only processes started **after** session start — exp4's first failed hand-run
 missed the long-lived process for exactly this reason. The cache is therefore
 seeded at session start via `NtQuerySystemInformation(SystemProcessInformation)`:
 `(PID, CreateTime, ImageName)` for every live process, the same
-`EPROCESS.CreateTime` source both sides read (findings, correction 5).
+`EPROCESS.CreateTime` source both sides read (findings, correction 5). The
+public `winternl.h` `SYSTEM_PROCESS_INFORMATION` is a reserved-bytes stub
+with no `CreateTime` member — the real layout is written by the kernel but
+not declared publicly — so the seed declares a private
+`SystemProcessInfoHead` with the real x64 head layout (`CreateTime` at byte
+32, `ImageName` at 56, `UniqueProcessId` at 80) pinned by `static_assert`: a
+layout surprise fails the build instead of reading the wrong bytes.
 Ordering: providers are enabled **before** the seed; a process born in the
 gap appears twice (its `ProcessStart` event and the seed row) and the
 `(PID, ProcessSequenceNumber, CreateTime)` key dedups it; a process that died
