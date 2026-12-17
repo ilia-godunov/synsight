@@ -157,16 +157,20 @@ table dies with the archive (the poc-v1/windows-v1 rule).
 
 ## 3. ETW consumer + backend (`src/windows10/`, Windows CI)
 
-- [ ] 3.1 Native real-time ETW consumer: `StartTrace`/`EnableTraceEx2`/
+- [x] 3.1 Native real-time ETW consumer: `StartTrace`/`EnableTraceEx2`/
   `OpenTrace`/`ProcessTrace` on a background thread, both providers, QPC
   session clock, `EventRecordCallback` → decoders → state machine/cache →
   pending deque. Verify: compiles under MSVC; `start_stream`/`stop_stream`
   lifecycle correct on the Windows CI smoke (slice-4 live is the real gate).
-  — Evidence (partial): the MSVC compile half is proven — Windows CI run
-  50117066724 green, the _WIN32 TUs (`etw_transport`, `etw_stream_source`)
-  compile under MSVC after the seed-path fix 1748d11. The
-  `start_stream`/`stop_stream` lifecycle smoke does not exist until task 4.1
-  adds the elevated-monitor step; 3.1 stays open pending that smoke.
+  — Evidence: Windows CI run 50184833950 green on the current graph —
+  the `_WIN32` TUs (`etw_transport`, `etw_stream_source`,
+  `tdh_schema_compiler`) compile under MSVC, and the
+  `start_stream`/`stop_stream` lifecycle smoke now exists and passed
+  ("CLI smoke: monitor (elevation-adaptive)" and "CLI smoke: sync
+  (elevation-adaptive)" both green, added by task 4.1). Supersedes run
+  50117066724 (which predates the TDH graph change). The remaining
+  behavioural gate is 4.3 live (real traffic, both providers) — held open
+  there, not here.
 - [x] 3.2 `Windows10Backend::start_stream`/`stop_stream` replace the
   `InsufficientPrivileges` stub; unelevated path keeps that convention via
   `EnableTraceEx2` failure with the hollow-session guard (design.md Decision 5).
