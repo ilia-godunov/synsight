@@ -233,13 +233,12 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   real traffic; unelevated monitor exits 3; `(PID, CreateTime)` identity
   matches the snapshot. Measure the tombstone `W` skew and the QPC containment
   delta (design.md Decision 6). Verify: owner-confirmed output.
-- [ ] 4.4 Residual checks: capture-and-pin the remaining unpinned layouts —
-  the v6 network-event layout, the Kernel-Process tail (UnicodeString length
-  prefix, SID shape, `ProcessSequenceNumber` position/type), and the
-  `Reconnect attempted` opcode value (never observed; unconfirmed on this
-  platform) — plus IPv6 (dual-stack live run) and the socket-outlives-process
-  edge (kill a process mid-connection, observe the close's attribution).
-  Verify: owner-confirmed output.
+- [ ] 4.4 Residual checks: observe the remaining unverified surfaces — the
+  `Reconnect attempted` (16) emission (manifest-declared, never observed) and
+  the Kernel-Process template semantics (Pointer width, variable-length SID/
+  string fields) — plus the IPv6 (dual-stack live run) and the
+  socket-outlives-process edge (kill a process mid-connection, observe the
+  close's attribution). Verify: owner-confirmed output.
 
 ## 5. Release
 
