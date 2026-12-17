@@ -51,8 +51,7 @@ The role is derived from the artifacts touched, not from a list in a prompt.
 | Role | Lane | Owns |
 | --- | --- | --- |
 | `architect` | pro | `docs/adr/`, the change's `design.md` (decision documents only) |
-| `implementer` | flash | `bpf/`, `src/linux/`, `src/core/` (+ their public headers) |
-| `implementer-lite` | flash | build glue, CLI plumbing, test scaffolding, docs, mechanical edits |
+| `implementer` | flash | code and tests (`bpf/`, `src/linux/`, `src/core/`, `src/windows10/`, `include/synsight/`) plus build system, CLI plumbing, test scaffolding, docs, mechanical edits |
 | `qa` | flash, read-only | running the suite, mapping spec scenarios to tests, evidence |
 | `reviewer` | pro, read-only | independent review of the diff against the specs |
 | `release` | flash | build/release mechanics, packaging |
@@ -66,10 +65,9 @@ by the orchestrator as a top-level run.
 
 The run lead is a **coordinator only**: every implementation slice is delegated
 to the owning role — `implementer` (flash since 2026-12-17, was pro) for
-core/backend code and its tests, `implementer-lite` (flash) for build glue,
-CLI plumbing, test scaffolding, product docs and mechanical edits — and the
-lead never does the slice's work itself. Decided at the 2026-12-15 retro;
-recorded in `docs/history/lessons-learned.md`.
+code, tests, build glue, CLI plumbing, test scaffolding, product docs and
+mechanical edits — and the lead never does the slice's work itself. Decided at
+the 2026-12-15 retro; recorded in `docs/history/lessons-learned.md`.
 
 ## The specification order
 

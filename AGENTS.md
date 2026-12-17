@@ -50,8 +50,9 @@ spec scenarios to tests *is* QA.
 
 The **run lead is a coordinator only**: it does not implement. A slice that
 produces code, tests, CLI plumbing, build glue, product docs or mechanical
-edits is delegated to the owning role (`implementer` for core/backend,
-`implementer-lite` for everything else), never performed by the lead. The lead
+edits is delegated to the owning role (`implementer` for code, tests, build
+glue, CLI plumbing, product docs and mechanical edits), never performed by the
+lead. The lead
 reads the specification, slices the work, delegates, verifies the evidence and
 makes the checkpoint commit. "Implement it directly" is a contract violation,
 not a shortcut.
@@ -59,8 +60,7 @@ not a shortcut.
 | Role | Model | Owns | Edit tools |
 | --- | --- | --- | --- |
 | `architect` | pro | design decisions, spec/code contradictions, ADRs | `docs/adr/`, `design.md` |
-| `implementer` | flash | code and tests for the task file | `bpf/`, `src/linux/`, `src/core/` |
-| `implementer-lite` | flash | build system, CLI plumbing, test scaffolding, docs, mechanical edits | everything else |
+| `implementer` | flash | code and tests for the task file, plus build system, CLI plumbing, test scaffolding, docs, mechanical edits | `bpf/`, `src/linux/`, `src/core/`, `src/windows10/`, `include/synsight/`, build files, CLI, tests, product docs |
 | `qa` | flash | running the suite, mapping scenarios to tests, evidence | no |
 | `reviewer` | pro | independent review of the diff against the spec | no |
 | `release` | flash | build/release mechanics, packaging | yes |
@@ -100,7 +100,7 @@ designs and writes the change cannot be the one that reviews it.
   the role runs as a subagent, never at top-level invocation.
 - The run lead does not implement. Every implementation slice — code, tests,
   CLI plumbing, build glue, product docs, mechanical edits — is delegated to
-  its owning role (`implementer` or `implementer-lite`); the lead coordinates,
+  its owning role (`implementer`); the lead coordinates,
   verifies evidence and makes the checkpoint commit, and never does the
   slice's work itself (decided at the 2026-12-15 retro).
 - Before launching a run, the orchestrator states the split before spending

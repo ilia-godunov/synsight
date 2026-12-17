@@ -110,7 +110,7 @@ Measured on this host, relevant to every run:
 | Lever | Where | Set to |
 | --- | --- | --- |
 | peak / off-peak pricing | provider | heavy runs scheduled off-peak (2× cheaper) |
-| implementer lane | `.claude/agents/implementer*.md` | flash (owner experiment 2026-12-17; was pro for `bpf/`, `src/linux/`, `src/core/`) |
+| implementer lane | `.claude/agents/implementer.md` | flash (owner experiment 2026-12-17; owns all role-side code + glue since the `implementer-lite` role was removed 2026-12-17) |
 | sub-agent default | `CLAUDE_CODE_SUBAGENT_MODEL` | flash |
 | review depth | reviewer agent | pro, read-only, one pass per change |
 

@@ -7,7 +7,8 @@ structure. Lane assignment follows `AGENTS.md` by path: `src/windows10/` and
 `src/linux/`/`src/core/` go to `implementer` (flash since 2026-12-17 — the
 owner's lane experiment, whose success is evaluated against the criteria in
 `docs/history/lessons-learned.md`); build glue, CLI plumbing, docs and
-mechanical edits to `implementer-lite` (flash). The run lead is a coordinator
+mechanical edits also go to `implementer` (the `implementer-lite` role was
+removed 2026-12-17). The run lead is a coordinator
 only and runs pro.
 
 ## Execution order (slices)
@@ -21,7 +22,7 @@ pushes. Role gates at their listed slice.
 | 1 — decoders + clock | 1.1–1.3 | implementer | `qa` (Linux unit fixtures) |
 | 2 — state machine + cache | 2.1–2.3 | implementer | `qa` |
 | 3 — ETW consumer + backend | 3.1–3.4 | implementer | `qa` (MSVC build + Windows CI smoke) |
-| 4 — CLI + live | 4.1–4.4 | implementer-lite | `reviewer` (archive gate) |
+| 4 — CLI + live | 4.1–4.4 | implementer | `reviewer` (archive gate) |
 | 5 — release | 5.1 | release | — |
 
 `architect` owns `design.md` and any ADR. `reviewer` runs one read-only pass
