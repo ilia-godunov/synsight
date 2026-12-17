@@ -343,7 +343,10 @@ late-arriving network events of that process can still join and attribute.
 candidates for p and selects the instance whose lifetime contains t:
 `Start.QPC ≤ t ≤ Stop.QPC` — compared in the **session's native QPC domain**
 (both providers share one session clock; Decision 1 translates only at
-emission). Seeded entries use session start as their lower bound. This is the
+emission). Seeded entries use session start as their lower bound. A payload
+PID of 0 never resolves through the cache: the PID-0 System-Idle seed row
+would otherwise swallow the socket-outlives-process fallback below, so such
+events go straight to the fallback or the un-attributed mark. This is the
 full containment check the spike could only approximate
 (`tracerpt` exposes wall `TimeCreated`); the native consumer reads
 `EVENT_HEADER.TimeStamp` and the live verification measures it (Decision 7).
@@ -373,9 +376,12 @@ backend and the stream use one rule (a mechanical edit of
 **Socket outlives its process (the spike's unexercised edge).** A
 `Disconnect issued` whose payload PID does not resolve (no live instance, no
 active tombstone — the case where the reference doc predicted PID 0/system):
-- **Tuple-correlation first.** The state machine's entry for the four-tuple
-  carries the attempt-time attribution; the close is attributed with it and
-  emitted. Never dropped.
+- **Tuple-correlation first.** The state machine's table is keyed by the
+  five-tuple (Decision 3); the fallback lookup matches the endpoints only,
+  ignoring the PID — a four-tuple lookup — and attributes the close with the
+  attempt-time attribution stored on the entry it finds. Never dropped. The
+  key split's consequence: a close whose payload PID is 0 does not mark the
+  matching attempt entry (keyed with a non-zero PID) closed.
 - **Mark-un-attributed second.** If the tuple is untracked too, the close is
   emitted with pid 0 and `Completeness::ProcessExited` — the same mark the
   snapshot uses for its pid-0 rows (windows-v1 Decision 2) — never dropped.
@@ -437,17 +443,24 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   measured skew recorded in `tasks.md`. The measurement **sizes W**
   (Decision 4's tombstone): `W = max(measured skew, stamp fuzz)` capped at
   the spike's 15 s window, replacing the provisional value.
-- **IPv6 — designed now, live-verified in this change.** The design is
-  family-agnostic by construction: decoders project both families losslessly
-  into `IpAddress` (v4 in `bytes[0..3]`, v6 in all 16, v4-mapped-v6 kept
-  canonical `::ffff:a.b.c.d` — the `connection.hpp` convention the windows-v1
-  IP Helper parsers already implement), the state-machine key includes the
-  family, and the direction rule is family-independent. What the spike did
-  not capture is the **binary payload layout** for v6 traffic; the decoder
-  layout for v6 is therefore pinned by a live fixture: the first
-  human-bridge task captures IPv6 traffic (attempt→establish→close and a UDP
-  v6 send) and the resulting bytes become the fixture the Linux-run decoder
-  tests consume. Until that capture, v6 is treated as specified-but-unpinned.
+- **Unpinned payload layouts (v4 network events, v6 network events, the
+  Kernel-Process tail) — designed now, live-pinned in this change.** The
+  design is family-agnostic by construction: decoders project both families
+  losslessly into `IpAddress` (v4 in `bytes[0..3]`, v6 in all 16,
+  v4-mapped-v6 kept canonical `::ffff:a.b.c.d` — the `connection.hpp`
+  convention the windows-v1 IP Helper parsers already implement), the
+  state-machine key includes the family, and the direction rule is
+  family-independent. What the spike did not capture is any **binary payload
+  layout**: the v4 and v6 network-event layouts and the Kernel-Process tail
+  (the UnicodeString length-prefix encoding, the SID blob shape, the
+  `ProcessSequenceNumber` position/type) are manifest-specified and
+  semantically corroborated only. All three are pinned by the slice-4
+  live-fixture capture: the human-bridge task records v4 traffic
+  (attempt→establish→close and a UDP v4 send), v6 traffic
+  (attempt→establish→close and a UDP v6 send), and ProcessStart/ProcessStop
+  payloads (the tail), and the resulting bytes become the fixtures the
+  Linux-run decoder tests consume. Until that capture, all three are treated
+  as specified-but-unpinned.
 - **Tombstone sizing — measured, not assumed** (above).
 - **`Performance Log Users` and Windows 11 — carried as residuals.** Untested
   in the spike; the verified floor is Administrator on Win10 22H2. The
@@ -517,5 +530,8 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   measured values as the concrete acceptance record in `tasks.md`.
 - **`W`'s final value** — set by the containment measurement; provisional
   15 s until then.
-- **IPv6 payload layout** — pinned by the live fixture capture; until then
-  the v6 path is specified but unpinned (Decision 6).
+- **Payload layouts** — the v4 and v6 network-event layouts and the
+  Kernel-Process tail (UnicodeString length prefix, SID blob shape,
+  `ProcessSequenceNumber` position/type) are pinned by the slice-4 live
+  fixture capture; until then all three are specified but unpinned
+  (Decision 6).
