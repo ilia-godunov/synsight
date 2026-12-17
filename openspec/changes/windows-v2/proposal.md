@@ -24,7 +24,7 @@ processes, bit-identical `(PID, CreateTime)` convergence with the snapshot).
   verifiable without a Windows host.
 - A **per-connection state machine** mapping the data-plane opcodes
   (`Connection attempted` / `accepted`, `Data sent`/`received`, `Disconnect
-  issued`, `Reconnect attempted`) onto `TcpTransition` (`Attempt`/`Established`/
+  issued`) onto `TcpTransition` (`Attempt`/`Established`/
   `Close`) and `UdpDatagram`, with establishment-dedup and always-close.
 - A **process cache** seeded via `NtQuerySystemInformation(SystemProcessInformation)`
   (for processes that predate the session) and maintained by `Kernel-Process`

@@ -37,25 +37,23 @@ table dies with the archive (the poc-v1/windows-v1 rule).
 
 ## 1. ETW payload decoders + clock conversion (`src/windows10/`, `tests/unit/`)
 
-- [x] 1.1 Pure payload decoders for `KERNEL_NETWORK_TASK_TCPIP` /
+- [ ] 1.1 Pure payload decoders for `KERNEL_NETWORK_TASK_TCPIP` /
   `KERNEL_NETWORK_TASK_UDPIP` (design.md Decision 3): opcode → transition kind,
   payload `PID`/`saddr`/`daddr`/`sport`/`dport` extraction, family projection.
   Platform-free, no Windows header. Verify: unit test on Linux against byte
   fixtures covering every opcode (`Connection attempted`/`accepted`,
-  `Data sent`/`received`, `Disconnect issued`, `Reconnect attempted`, UDP
-  sent/received), both families, network-order ports, LE pid.
-  — Evidence: `unit.test_etw_parse` green in verify.sh: the six TCP opcodes
-  10–15 and UDP 10/11 × both families (28-byte v4 / 52-byte v6 fixtures,
-  family inferred from payload length), UDP-10 disambiguated from
-  `Connection attempted` (per-task entry points), network-order ports (wire
-  `12 34` → 0x1234, not 0x3412), LE pid, `::ffff:a.b.c.d` kept canonical
-  (Ipv6, 0xff in bytes[10..11], v4 in bytes[12..15]), unknown opcode /
-  truncation / any length other than 28/52 → no record. Recorded, not
-  silently dropped: the decoder classifies into `NetworkTaskOpcode` (the
-  eight semantic kinds); the opcode → `BackendRecord` mapping is the state
-  machine's (task 2.1, design Decisions 2/3), and the v6 layout is
-  specified-but-unpinned (design Decision 6, pinned by the slice-4 live
-  fixture).
+  `Data sent`/`received`, `Disconnect issued`, UDP sent/received), both
+  families, network-order ports, LE pid. FALSIFIED BY 4.3 LIVE: the decoder's
+  opcode numbers and fixed 28/52-byte layout were wrong against real data
+  (see the 4.3 note below); the task is re-opened pending the decoder rewrite.
+  — Evidence (SUPERSEDED — falsified by the 4.3 live capture on Win10 22H2):
+  `unit.test_etw_parse` was green against the WRONG ground truth: it encoded
+  opcode numbers 10–15 and a fixed 28-byte v4 / 52-byte v6 layout, but live
+  capture proved the real opcode map (12=attempt, 15=accepted, 13=disconnect,
+  10/11=data, 18=protocol-copied-data; UDP 42/43) and a per-opcode payload
+  layout. The tick is therefore withdrawn; 1.1 re-opens and is re-ticked only
+  when the decoder is rewritten against the pinned layout (design.md Decision
+  3, corrected 2026-12-17).
 - [x] 1.2 QPC → `QueryInterruptTime` conversion (design.md Decision 1): the
   linear map `interrupt_ns(t) = IT0 + (t − QPC0)·1e9/qpf`, 128-bit intermediate
   (`_umul128`/`_udiv128` under MSVC, `unsigned __int128` otherwise; fixture
@@ -235,14 +233,13 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   real traffic; unelevated monitor exits 3; `(PID, CreateTime)` identity
   matches the snapshot. Measure the tombstone `W` skew and the QPC containment
   delta (design.md Decision 6). Verify: owner-confirmed output.
-- [ ] 4.4 Residual checks: capture-and-pin the remaining unpinned constants and
-  layouts — the Kernel-Network task IDs 1000/1001 (`KERNEL_NETWORK_TASK_TCPIP`/
-  `UDPIP`; manifest-specified, never captured by the spike, a wrong value
-  silently silences network events), v4 network events and the Kernel-Process
-  tail (UnicodeString length prefix, SID shape, `ProcessSequenceNumber`
-  position/type), not just v6 — plus IPv6 (dual-stack live run) and the
-  socket-outlives-process edge (kill a process mid-connection, observe the
-  close's attribution). Verify: owner-confirmed output.
+- [ ] 4.4 Residual checks: capture-and-pin the remaining unpinned layouts —
+  the v6 network-event layout, the Kernel-Process tail (UnicodeString length
+  prefix, SID shape, `ProcessSequenceNumber` position/type), and the
+  `Reconnect attempted` opcode value (never observed; unconfirmed on this
+  platform) — plus IPv6 (dual-stack live run) and the socket-outlives-process
+  edge (kill a process mid-connection, observe the close's attribution).
+  Verify: owner-confirmed output.
 
 ## 5. Release
 
