@@ -36,6 +36,12 @@ add_library(synsight STATIC
   # Platform-free Windows IP Helper table decoder (design.md Decision 7):
   # compiles unconditionally on every platform and is unit-tested on Linux CI.
   src/windows10/iphlp_parse.cpp
+  # Platform-free ETW payload decoders and clock conversion (windows-v2 slice
+  # 1, tasks 1.1-1.3): compile unconditionally on every platform and are
+  # unit-tested on Linux CI.
+  src/windows10/etw_parse.cpp
+  src/windows10/etw_clock.cpp
+  src/windows10/etw_process_parse.cpp
 )
 if(WIN32)
   # Windows 10 backend + the Windows clock primitives (design.md Decisions
@@ -299,6 +305,11 @@ endif()
 synsight_add_unit_test(test_iphlp_parse_tcp)
 synsight_add_unit_test(test_iphlp_parse_udp)
 synsight_add_unit_test(test_iphlp_parse_helpers)
+# windows-v2 slice 1: platform-free ETW decoders and clock conversion (tasks
+# 1.1-1.3); no platform headers, so they run on both hosts.
+synsight_add_unit_test(test_etw_parse)
+synsight_add_unit_test(test_etw_clock)
+synsight_add_unit_test(test_etw_process_parse)
 # windows-v1 slice 4: platform-independent CLI address formatter (design.md
 # Decision 6); no POSIX headers, so it runs on both hosts.
 synsight_add_unit_test(test_cli_format_address)

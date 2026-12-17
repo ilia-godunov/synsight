@@ -36,21 +36,56 @@ table dies with the archive (the poc-v1/windows-v1 rule).
 
 ## 1. ETW payload decoders + clock conversion (`src/windows10/`, `tests/unit/`)
 
-- [ ] 1.1 Pure payload decoders for `KERNEL_NETWORK_TASK_TCPIP` /
+- [x] 1.1 Pure payload decoders for `KERNEL_NETWORK_TASK_TCPIP` /
   `KERNEL_NETWORK_TASK_UDPIP` (design.md Decision 3): opcode → transition kind,
   payload `PID`/`saddr`/`daddr`/`sport`/`dport` extraction, family projection.
   Platform-free, no Windows header. Verify: unit test on Linux against byte
   fixtures covering every opcode (`Connection attempted`/`accepted`,
   `Data sent`/`received`, `Disconnect issued`, `Reconnect attempted`, UDP
   sent/received), both families, network-order ports, LE pid.
-- [ ] 1.2 QPC → `QueryInterruptTime` conversion (design.md Decision 1): the
+  — Evidence: `unit.test_etw_parse` green in verify.sh: the six TCP opcodes
+  10–15 and UDP 10/11 × both families (28-byte v4 / 52-byte v6 fixtures,
+  family inferred from payload length), UDP-10 disambiguated from
+  `Connection attempted` (per-task entry points), network-order ports (wire
+  `12 34` → 0x1234, not 0x3412), LE pid, `::ffff:a.b.c.d` kept canonical
+  (Ipv6, 0xff in bytes[10..11], v4 in bytes[12..15]), unknown opcode /
+  truncation / any length other than 28/52 → no record. Recorded, not
+  silently dropped: the decoder classifies into `NetworkTaskOpcode` (the
+  eight semantic kinds); the opcode → `BackendRecord` mapping is the state
+  machine's (task 2.1, design Decisions 2/3), and the v6 layout is
+  specified-but-unpinned (design Decision 6, pinned by the slice-4 live
+  fixture).
+- [x] 1.2 QPC → `QueryInterruptTime` conversion (design.md Decision 1): the
   linear map `interrupt_ns(t) = IT0 + (t − QPC0)·1e9/qpf`, 128-bit intermediate
   (`_umul128`/`_udiv128` under MSVC, portable __int128 path for the fixture).
   Verify: unit test on Linux, injected anchor/frequency, the minutes-long
   64-bit-overflow boundary, the non-decreasing clamp.
-- [ ] 1.3 Process-event decoder: `Kernel-Process` EventID 1/2 → `ProcessID`,
+  — Evidence: `unit.test_etw_clock` green in verify.sh: injected anchor/
+  frequency throughout, delta 0 → IT0, exact small values, the minutes-long
+  boundary (30 min at 10 MHz: delta·1e9 = 1.8e19 > 2^63; 60 min: 3.6e19 >
+  2^64 — asserted exactly; a naive 64-bit multiply wraps), the non-decreasing
+  clamp (below/equal/above `last_emitted`), `t < QPC0` clamps to IT0 (no
+  unsigned-wrap subtraction), qpf = 0 → `last_emitted`, saturation to
+  UINT64_MAX. 128-bit intermediate: `_umul128`/`_udiv128` under `_MSC_VER`,
+  `unsigned __int128` otherwise; the MSVC branch compiles on the post-push
+  Windows CI job, not on this host. Nuance vs the task text: the test-side
+  reference is a portable 64-bit decomposition (`(delta/qpf)·1e9 +
+  ((delta%qpf)·1e9)/qpf`), not a `__int128` fixture path — QA's review caught
+  the original `__int128` test reference as a Windows CI compile break (the
+  test is registered on both hosts), fixed before the checkpoint commit.
+- [x] 1.3 Process-event decoder: `Kernel-Process` EventID 1/2 → `ProcessID`,
   `ProcessSequenceNumber`, `CreateTime`, `ImageName`. Verify: unit test on
   Linux against byte fixtures, both event ids.
+  — Evidence: `unit.test_etw_process_parse` green in verify.sh: EventID 1 and
+  2 fixtures, LE pid, `CreateTime` as the raw 100 ns FILETIME (the spike's
+  `134419407443151548` asserted exactly), `ProcessSequenceNumber` extracted on
+  both events, `ImageName` UTF-16LE → UTF-8 (BMP + surrogate pair, via the
+  existing `utf16le_to_utf8`), truncation / malformed tail / unknown event id
+  → no record. Recorded, not silently dropped: the tail layout (the
+  UnicodeString length prefix, SID blob shape, field order, and the
+  `ProcessSequenceNumber` position/type) is manifest-specified but unpinned
+  by any live capture in this repo — marked `UNPINNED` in the code, pinned by
+  the slice-4 live fixture (design Decision 6's posture).
 
 ## 2. Connection state machine + process cache (`src/windows10/`, `tests/unit/`)
 
