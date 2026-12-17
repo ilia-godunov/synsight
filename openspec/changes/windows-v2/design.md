@@ -248,9 +248,13 @@ handshake completing). The spike verified the payload carries `PID`, `saddr`,
 attempt table holds an entry with the same key `(local addr, local port,
 remote addr, remote port, PID)` whose most recent `Attempt` precedes it and
 whose lifecycle is still open. The rule names no `Reconnect attempted`
-opcode: the live captures showed a reconnect re-emits `Connection attempted`,
-and `Reconnect attempted` was never observed on this platform (Decision 3
-records it as unverified surface). Inbound connections therefore produce no
+opcode: the captures that stressed reconnect (the RST+reconnect cycles)
+showed a reconnect re-emits `Connection attempted` (12), and a
+`Reconnect attempted` (16) was observed exactly once — the raw-hex capture
+(`reference/raw-hex-fixtures.txt`, Id=16, a reconnect on real outbound HTTPS
+traffic, not on the capture's loopback connection). The rule itself is
+unchanged — only the "never observed" fact is corrected (Decision 3 keeps
+the opcode outside the map). Inbound connections therefore produce no
 record at all: their accepts find no attempt and are dropped, which is the
 spec's own outcome ("outside the scope … not reported as an outbound
 event").
@@ -348,15 +352,19 @@ implementer's rewrite. The TCP rows below are task 10 and the UDP rows task
 | UDP `Data received over UDP` (43) | — | Consumed; `udp-flows` is outbound-only and the Linux backend emits only the send path. |
 | UDP `UDP connection attempt failed` (49) | — | Consumed; no transition. The same `Proto, FailureCode` template as TCP 17 — no PID, no addresses. |
 
-**`Reconnect attempted` (16) — manifest-declared, unobserved, deliberately
-outside the map.** The manifest declares opcode 16 (`Reconnectattempted.`,
-base payload shape); no live capture on this platform has observed it being
-emitted (normal HTTPS, explicit connect+close, RST+reconnect cycles, UDP — a
-reconnect re-emits `Connection attempted` (12) in every capture). The state
+**`Reconnect attempted` (16) — manifest-declared, observed once,
+deliberately outside the map.** The manifest declares opcode 16
+(`Reconnectattempted.`, base payload shape), and it has now been observed
+being emitted exactly once: the raw-hex capture
+(`reference/raw-hex-fixtures.txt`, Id=16 — a reconnect on real outbound
+HTTPS traffic, not on the capture's loopback connection). In every capture
+that stressed reconnect — normal HTTPS, explicit connect+close,
+RST+reconnect cycles, UDP — a reconnect re-emits `Connection attempted`
+(12) instead. The state
 machine does not depend on it: a fresh attempt already resets
 `established_reported = false` (below), so the lifecycle reset needs no
 Reconnect opcode. Nothing consumes it; it stays unverified surface
-(Decision 6) — a manifest-pinned value with no observed emission, not an
+(Decision 6) — a manifest-pinned value observed exactly once, still not an
 assumed opcode.
 
 The fixed `TcpState` projections are a documented fidelity note: the Linux
@@ -378,8 +386,9 @@ declared it moot for the same reason).
 
 - An `Attempt` sets `established_reported = false`: a fresh lifecycle begins.
   Initial attempt and retry alike — the reset does not run through a
-  `Reconnect attempted` opcode (unobserved and unconfirmed on this platform;
-  a retry is a fresh `Connection attempted` (12), see the map note above).
+  `Reconnect attempted` opcode (a retry is a fresh `Connection attempted`
+  (12), see the map note above; `Reconnect attempted` (16) was observed
+  exactly once, in the raw-hex capture, and is still not consumed).
 - An accept reports `Established` only when the flag is false, then sets it.
   A second accept with no intervening attempt — the spec's "repeated
   establishment" — is swallowed.
@@ -395,8 +404,8 @@ Eviction order under pressure: (1) closed entries — oldest first; (2)
 never-established (failed-attempt) entries — safe to evict because a late
 accept always has a recent attempt: a retry after RST or failure re-emits
 `Connection attempted` (12), which opens a fresh lifecycle before the accept
-(no `Reconnect attempted` opcode was observed on this platform — the map
-above);
+(`Reconnect attempted` (16) was observed exactly once, in the raw-hex
+capture, and is not consumed — the map above);
 (3) oldest active entries, last. The always-close guarantee holds for every
 connection the table holds; eviction of a closed entry under pathological
 pressure can drop a later duplicate close, and that trade-off is recorded in
@@ -615,9 +624,12 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   canonical `::ffff:a.b.c.d` — the `connection.hpp` convention the
   windows-v1 IP Helper parsers already implement), the state-machine key
   includes the family, and the direction rule is family-independent. What
-  remains unverified on this platform: (i) whether `Reconnect attempted`
-  (manifest 16) is ever **emitted** — no capture has observed it — and (ii)
-  the Kernel-Process templates' **runtime** behaviour: the layouts themselves
+  remains unverified on this platform: (i) how often `Reconnect attempted`
+  (manifest 16) is emitted — the raw-hex capture observed it exactly once
+  (Id=16, on real outbound HTTPS traffic), the only observation across all
+  captures; its emission frequency and trigger are unmeasured and it stays
+  unconsumed — and (ii) the Kernel-Process templates' **runtime**
+  behaviour: the layouts themselves
   are now pinned by the committed runtime TDH dump
   (`reference/kernel-network-process-tdh-schema.txt` — Decision 4 records the
   Start/Stop per-version field sets), so the residual is which
@@ -714,6 +726,7 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   26–32 and 34, UDPv4 42/43/49, UDPv6 58/59) are manifest-pinned from the
   committed reference manifest, with `TdhGetManifestEventInformation` /
   `TdhGetEventInformation` as the runtime source. The remaining live-bridge
-  items: `Reconnect attempted` (16) emission (never observed) and the
+  items: `Reconnect attempted` (16) emission (observed exactly once, in the
+  raw-hex capture; frequency and trigger unmeasured) and the
   Kernel-Process emitted-version behaviour plus the pointer/variable-length
   field values (the layouts themselves are dump-pinned — Decisions 4 and 6).

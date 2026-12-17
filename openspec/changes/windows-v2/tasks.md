@@ -235,7 +235,8 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   matches the snapshot. Measure the tombstone `W` skew and the QPC containment
   delta (design.md Decision 6). Verify: owner-confirmed output.
 - [ ] 4.4 Residual checks: observe the remaining unverified surfaces — the
-  `Reconnect attempted` (16) emission (manifest-declared, never observed) and
+  `Reconnect attempted` (16) emission frequency/trigger (observed once, real
+  outbound HTTPS; unmeasured beyond that) and
   the Kernel-Process template semantics (Pointer width, variable-length SID/
   string fields) — plus the IPv6 (dual-stack live run) and the
   socket-outlives-process edge (kill a process mid-connection, observe the
