@@ -57,7 +57,8 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   fixture).
 - [x] 1.2 QPC → `QueryInterruptTime` conversion (design.md Decision 1): the
   linear map `interrupt_ns(t) = IT0 + (t − QPC0)·1e9/qpf`, 128-bit intermediate
-  (`_umul128`/`_udiv128` under MSVC, portable __int128 path for the fixture).
+  (`_umul128`/`_udiv128` under MSVC, `unsigned __int128` otherwise; fixture
+  reference computed by a portable 64-bit decomposition).
   Verify: unit test on Linux, injected anchor/frequency, the minutes-long
   64-bit-overflow boundary, the non-decreasing clamp.
   — Evidence: `unit.test_etw_clock` green in verify.sh: injected anchor/
@@ -138,9 +139,12 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   real traffic; unelevated monitor exits 3; `(PID, CreateTime)` identity
   matches the snapshot. Measure the tombstone `W` skew and the QPC containment
   delta (design.md Decision 6/7). Verify: owner-confirmed output.
-- [ ] 4.4 Residual checks: IPv6 (dual-stack live run), the socket-outlives-
-  process edge (kill a process mid-connection, observe the close's attribution).
-  Verify: owner-confirmed output.
+- [ ] 4.4 Residual checks: capture-and-pin the remaining unpinned binary
+  layouts — v4 network events and the Kernel-Process tail (UnicodeString length
+  prefix, SID shape, `ProcessSequenceNumber` position/type), not just v6 — plus
+  IPv6 (dual-stack live run) and the socket-outlives-process edge (kill a
+  process mid-connection, observe the close's attribution). Verify:
+  owner-confirmed output.
 
 ## 5. Release
 
