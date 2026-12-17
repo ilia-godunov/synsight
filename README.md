@@ -9,8 +9,11 @@ flows owned by processes, as a point-in-time snapshot and as a live event stream
 
 Linux is the full implementation target: snapshot plus the live event stream.
 Windows 10 (version 1809+) carries the point-in-time snapshot backend via the
-IP Helper API — `check` and `snapshot` work, while `monitor` and `sync` exit 3
-until the event stream lands in `windows-v2`. See
+IP Helper API plus the `windows-v2` ETW event stream for elevated processes:
+`check` and `snapshot` work at either elevation, an elevated `monitor` or
+`sync` runs the stream, and an unelevated `monitor` / `sync` exits 3 with a
+stderr diagnostic naming the stream absence. The Windows stream is still being
+live-verified (task 4.3 of `windows-v2`). See
 [`docs/adr/0018-windows10-backend.md`](docs/adr/0018-windows10-backend.md) and
 [`docs/building.md`](docs/building.md) §7.
 

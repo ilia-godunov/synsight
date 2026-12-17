@@ -18,12 +18,14 @@
 // Linux including a degraded PartialCapability start, reported on stderr),
 // 1 operational failure (including a stream start failure), 2 usage error,
 // 3 unsupported host or privileges (on Linux InsufficientPrivileges or
-// BtfNotAvailable; on Windows monitor/sync refused before a session because
-// the event stream is windows-v2).
+// BtfNotAvailable; on Windows monitor/sync refused with InsufficientPrivileges
+// when the process is not elevated — the event stream needs an elevated
+// token, windows-v2 design.md Decision 5).
 
 #include "synsight/synsight.hpp"
 
 #include "cli/format_address.hpp"
+#include "cli/stream_refusal.hpp"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -41,8 +43,6 @@
 #include <fcntl.h>
 #include <sys/utsname.h>
 #include <unistd.h>
-
-#include <csignal>
 #endif
 
 #include <array>
@@ -50,6 +50,7 @@
 #include <cerrno>
 #include <charconv>
 #include <chrono>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -91,13 +92,14 @@ constexpr std::uint64_t bit_cap_perfmon = 1ull << 38;
 constexpr std::uint64_t bit_cap_net_admin = 1ull << 12;
 constexpr std::uint64_t bit_cap_dac_read_search = 1ull << 2;
 constexpr std::uint64_t bit_cap_sys_ptrace = 1ull << 19;
+#endif  // _WIN32
 
-// SIGINT handling: the handler only sets a flag; the observation loop polls
-// it and then walks the ADR-0004 stop contract (request_stop + stop) on the
-// main thread.
+// SIGINT handling (portable: std::signal/SIGINT and std::sig_atomic_t exist on
+// both hosts): the handler only sets a flag; the observation loop polls it
+// and then walks the ADR-0004 stop contract (request_stop + stop) on the main
+// thread.
 volatile std::sig_atomic_t sigint_received = 0;
 extern "C" void handle_sigint(int /*signal*/) { sigint_received = 1; }
-#endif  // _WIN32
 
 enum class OutputFormat { Human, Jsonl };
 
@@ -1070,8 +1072,9 @@ int run_check(const Options& options) {
   const windows10::Windows10Probe probe = windows10::probe_windows10();
   const bool snapshot_supported = probe.snapshot_supported;
   const bool stream_supported = probe.stream_supported;
-  // The agreed stream-absence convention (proposal Open Questions, design.md
-  // Decision 6): the stream does not exist on Windows until windows-v2.
+  // Stream absence means an unelevated token (or an unknown elevation);
+  // windows-v2 design.md Decision 5: InsufficientPrivileges now means "the
+  // event stream needs an elevated token". Supported carries no reason field.
   const std::string stream_reason =
       stream_supported ? std::string() : std::string("InsufficientPrivileges");
 
@@ -1180,7 +1183,6 @@ int run_snapshot(const Options& options) {
 
 // --- monitor / sync ----------------------------------------------------------
 
-#ifndef _WIN32
 void install_sigint_handler() {
   std::signal(SIGINT, handle_sigint);
 }
@@ -1198,7 +1200,6 @@ bool observation_done(const Monitor& monitor,
   }
   return false;
 }
-#endif  // _WIN32
 
 int refuse_stream_start(std::string_view command, ErrorCode code) {
   if (code == ErrorCode::BtfNotAvailable) {
@@ -1210,12 +1211,18 @@ int refuse_stream_start(std::string_view command, ErrorCode code) {
     return exit_unsupported;
   }
   if (code == ErrorCode::InsufficientPrivileges) {
+#ifdef _WIN32
+    constexpr bool host_is_windows = true;
+#else
+    constexpr bool host_is_windows = false;
+#endif
+    const std::string_view detail =
+        insufficient_privileges_detail(host_is_windows);
     std::fprintf(stderr,
                  "synsight-cli: %.*s: start refused: InsufficientPrivileges "
-                 "— the event stream needs the capability set (CAP_BPF, "
-                 "CAP_PERFMON, ...); apply scripts/apply-caps.sh build "
-                 "(ADR-0005, SPEC §7)\n",
-                 static_cast<int>(command.size()), command.data());
+                 "— %.*s\n",
+                 static_cast<int>(command.size()), command.data(),
+                 static_cast<int>(detail.size()), detail.data());
     return exit_unsupported;
   }
   std::fprintf(stderr, "synsight-cli: %.*s: start failed: %s\n",
@@ -1422,18 +1429,11 @@ void handle_event(EventPrinter& printer, const NetworkEvent& event,
 }
 
 int run_monitor(const Options& options) {
-#ifdef _WIN32
-  (void)options;
-  // The event stream is windows-v2; refuse before constructing a Monitor or
-  // touching a trace file (windows-v1 cli delta spec).
-  std::fprintf(stderr,
-               "synsight-cli: monitor: unsupported: the event stream does not "
-               "exist on Windows (windows-v2)\n");
-  return exit_unsupported;
-#else
   // The trace file is opened up front (I/O errors are an operational
   // failure before the session starts) and only when tracing is on:
-  // --no-trace skips the dump entirely, so no file is created.
+  // --no-trace skips the dump entirely, so no file is created. On Windows
+  // this happens before start() — an unelevated run can thus create the
+  // trace file before the exit-3 refusal (docs/building.md §7).
   std::unique_ptr<std::ofstream> trace_file;
   if (!options.no_trace) {
     trace_file = open_trace_file(options);
@@ -1480,7 +1480,6 @@ int run_monitor(const Options& options) {
   }
 
   return finish_session("monitor", session, options, trace_file.get());
-#endif  // _WIN32
 }
 
 void write_sync_report_json(OutputSink& sink,
@@ -1517,15 +1516,6 @@ bool sync_agrees(const std::atomic<std::uint64_t>& violations,
 }
 
 int run_sync(const Options& options) {
-#ifdef _WIN32
-  (void)options;
-  // The event stream is windows-v2; refuse before constructing a Monitor or
-  // touching a trace file (windows-v1 cli delta spec).
-  std::fprintf(stderr,
-               "synsight-cli: sync: unsupported: the event stream does not "
-               "exist on Windows (windows-v2)\n");
-  return exit_unsupported;
-#else
   std::unique_ptr<std::ofstream> trace_file;
   if (!options.no_trace) {
     trace_file = open_trace_file(options);
@@ -1604,7 +1594,6 @@ int run_sync(const Options& options) {
     return session_result;
   }
   return agreement ? exit_success : exit_operational_failure;
-#endif  // _WIN32
 }
 
 // --- argument parsing --------------------------------------------------------
@@ -1664,8 +1653,9 @@ exit codes:
   2  usage error (unknown command, option or value)
   3  unsupported host or privileges: on Linux monitor/sync refused with
      InsufficientPrivileges or BtfNotAvailable; on Windows monitor/sync
-     refused before a session starts — the event stream does not exist
-     (windows-v2) — with a stderr diagnostic naming the stream absence
+     refused with InsufficientPrivileges when the process is not elevated
+     (the event stream needs an elevated token) — a stderr diagnostic names
+     the stream absence
 )";
 }
 

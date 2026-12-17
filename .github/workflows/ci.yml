@@ -62,17 +62,20 @@ jobs:
         run: scripts/verify.sh
 
   # Windows MSVC build + hermetic test suite + CLI smoke (windows-v1 tasks
-  # 3.1-3.3 and 4.1, design.md Decisions 6-7). Scope, stated honestly:
-  # configure + build + ctest + the CLI smoke steps below. It does NOT run
-  # clang-tidy (verify.sh's Linux naming gate), openspec validate, or the
-  # secret scan. What it proves: the platform-free core, the pure IP Helper
-  # parsers and the CLI compile under MSVC, the hermetic tests pass, and the
-  # CLI's Windows command contract holds (check truth, snapshot JSONL shape,
-  # monitor/sync exit 3). What it cannot prove: live Win32 API behaviour (IP
-  # Helper tables, token elevation, process path resolution) — that is task
-  # 4.3's human-bridge verification on the owner's Windows machines. The Linux
-  # backend/BPF pipeline and the Linux-only test TUs are gated out under
-  # NOT WIN32 in CMakeLists.txt (the parity gap is reported separately).
+  # 3.1-3.3 and 4.1; windows-v2 tasks 3.4 and 4.1, design.md Decision 5).
+  # Scope, stated honestly: configure + build + ctest + the elevation-adaptive
+  # CLI smoke steps below. It does NOT run clang-tidy (verify.sh's Linux
+  # naming gate), openspec validate, or the secret scan. What it proves: the
+  # platform-free core, the pure IP Helper/ETW parsers and the CLI compile
+  # under MSVC, the hermetic tests pass, and the CLI's Windows command contract
+  # holds at the runner's elevation (check truth per elevation, snapshot JSONL
+  # shape, and either the elevated stream run or the unelevated exit-3
+  # refusal). What it cannot prove: live Win32 API behaviour (IP Helper
+  # tables, token elevation, process path resolution, live ETW event content)
+  # — that is windows-v2 task 4.3's human-bridge verification on the owner's
+  # Windows machines. The Linux backend/BPF pipeline and the Linux-only test
+  # TUs are gated out under NOT WIN32 in CMakeLists.txt (the parity gap is
+  # reported separately).
   # The CLI smoke steps execute only in this post-push windows job; the host
   # that added them had no Windows/MSVC toolchain and could not run them.
   # The toolchain is MSVC, loaded via ilammy/msvc-dev-cmd (version-independent:
@@ -100,10 +103,13 @@ jobs:
       - name: Test (hermetic suite)
         run: ctest --test-dir build --output-on-failure
 
-      # CLI smoke steps (windows-v1 task 4.1, cli delta spec, design.md
-      # Decision 6). They execute only in this post-push windows job; the
-      # authoring host had no Windows/MSVC toolchain to run them locally.
+      # CLI smoke steps (windows-v2 task 4.1, windows-v2 cli delta spec,
+      # design.md Decision 5). They execute only in this post-push windows job;
+      # the authoring host had no Windows/MSVC toolchain to run them locally.
       # The binary is build\synsight-cli.exe (Ninja single-config).
+      # The monitor/sync smokes are elevation-adaptive: they read the stream
+      # record from `check --json` and assert either the elevated stream run
+      # (GitHub-hosted runners run elevated) or the unelevated exit-3 refusal.
 
       - name: 'CLI smoke: check --json'
         shell: pwsh
@@ -116,8 +122,19 @@ jobs:
           if ($snapshot.Count -ne 1 -or $snapshot[0].supported -ne $true) {
             throw "check --json: expected one snapshot check record with supported=true; got: $($lines -join ' | ')"
           }
-          if ($stream.Count -ne 1 -or $stream[0].supported -ne $false -or $stream[0].reason -ne 'InsufficientPrivileges') {
-            throw "check --json: expected one stream check record with supported=false and reason=InsufficientPrivileges; got: $($lines -join ' | ')"
+          if ($stream.Count -ne 1) {
+            throw "check --json: expected one stream check record; got: $($lines -join ' | ')"
+          }
+          if ($stream[0].supported -eq $true) {
+            if ($stream[0].PSObject.Properties.Name -contains 'reason') {
+              throw "check --json: supported stream check must have no reason field; got: $($lines -join ' | ')"
+            }
+          } elseif ($stream[0].supported -eq $false) {
+            if ($stream[0].reason -ne 'InsufficientPrivileges') {
+              throw "check --json: unsupported stream check must have reason=InsufficientPrivileges; got: $($lines -join ' | ')"
+            }
+          } else {
+            throw "check --json: stream check supported is not a boolean; got: $($lines -join ' | ')"
           }
 
       - name: 'CLI smoke: snapshot --json'
@@ -132,40 +149,170 @@ jobs:
             }
           }
 
-      - name: 'CLI smoke: monitor refused (exit 3)'
+      - name: 'CLI smoke: monitor (elevation-adaptive)'
         shell: pwsh
         run: |
+          $checkLines = @(& .\build\synsight-cli.exe check --json)
+          if ($LASTEXITCODE -ne 0) { throw "check --json exited $LASTEXITCODE" }
+          $stream = @($checkLines | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.type -eq 'check' -and $_.subsystem -eq 'stream' })
+          if ($stream.Count -ne 1 -or $stream[0].supported -isnot [bool]) {
+            throw "monitor: could not read stream support from check --json; got: $($checkLines -join ' | ')"
+          }
           $stderrPath = Join-Path $env:RUNNER_TEMP 'synsight-monitor-stderr.txt'
           $stdout = @(& .\build\synsight-cli.exe monitor --duration 1 2>$stderrPath)
-          if ($LASTEXITCODE -ne 3) { throw "monitor: expected exit 3, got $LASTEXITCODE" }
+          $exitCode = $LASTEXITCODE
           $stderr = [string](Get-Content -Raw -ErrorAction SilentlyContinue $stderrPath)
-          if ($stderr -notmatch 'stream') {
-            throw "monitor: stderr does not name the stream absence: $stderr"
-          }
-          if ($stdout.Count -ne 0) {
-            throw "monitor: refused command must keep stdout empty; got: $($stdout -join ' | ')"
+          if ($stream[0].supported -eq $true) {
+            if ($exitCode -ne 0) { throw "monitor: elevated start expected exit 0, got $exitCode; stderr: $stderr" }
+            if ($stderr -notmatch 'session started') {
+              throw "monitor: elevated start did not report 'session started' on stderr: $stderr"
+            }
+            if ($stderr -match 'start refused') {
+              throw "monitor: elevated start was refused: $stderr"
+            }
+          } else {
+            if ($exitCode -ne 3) { throw "monitor: unelevated expected exit 3, got $exitCode" }
+            if ($stderr -notmatch 'stream') {
+              throw "monitor: stderr does not name the stream absence: $stderr"
+            }
+            if ($stdout.Count -ne 0) {
+              throw "monitor: refused command must keep stdout empty; got: $($stdout -join ' | ')"
+            }
           }
           # The runner appends 'exit $LASTEXITCODE' after this script; the
           # refused CLI exits 3, so reset it or the step fails with exit 1
           # even though every assertion above passed.
           $LASTEXITCODE = 0
 
-      - name: 'CLI smoke: sync refused (exit 3)'
+      - name: 'CLI smoke: sync (elevation-adaptive)'
         shell: pwsh
         run: |
+          $checkLines = @(& .\build\synsight-cli.exe check --json)
+          if ($LASTEXITCODE -ne 0) { throw "check --json exited $LASTEXITCODE" }
+          $stream = @($checkLines | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.type -eq 'check' -and $_.subsystem -eq 'stream' })
+          if ($stream.Count -ne 1 -or $stream[0].supported -isnot [bool]) {
+            throw "sync: could not read stream support from check --json; got: $($checkLines -join ' | ')"
+          }
           $stderrPath = Join-Path $env:RUNNER_TEMP 'synsight-sync-stderr.txt'
           $stdout = @(& .\build\synsight-cli.exe sync --window 1 2>$stderrPath)
-          if ($LASTEXITCODE -ne 3) { throw "sync: expected exit 3, got $LASTEXITCODE" }
+          $exitCode = $LASTEXITCODE
           $stderr = [string](Get-Content -Raw -ErrorAction SilentlyContinue $stderrPath)
-          if ($stderr -notmatch 'stream') {
-            throw "sync: stderr does not name the stream absence: $stderr"
-          }
-          if ($stdout.Count -ne 0) {
-            throw "sync: refused command must keep stdout empty; got: $($stdout -join ' | ')"
+          if ($stream[0].supported -eq $true) {
+            if ($exitCode -ne 0) { throw "sync: elevated start expected exit 0, got $exitCode; stderr: $stderr" }
+            if ($stderr -notmatch 'handshake complete') {
+              throw "sync: elevated start did not report 'handshake complete' on stderr: $stderr"
+            }
+            if ($stderr -match 'start refused') {
+              throw "sync: elevated start was refused: $stderr"
+            }
+          } else {
+            if ($exitCode -ne 3) { throw "sync: unelevated expected exit 3, got $exitCode" }
+            if ($stderr -notmatch 'stream') {
+              throw "sync: stderr does not name the stream absence: $stderr"
+            }
+            if ($stdout.Count -ne 0) {
+              throw "sync: refused command must keep stdout empty; got: $($stdout -join ' | ')"
+            }
           }
           # The runner appends 'exit $LASTEXITCODE' after this script; the
           # refused CLI exits 3, so reset it or the step fails with exit 1
           # even though every assertion above passed.
+          $LASTEXITCODE = 0
+
+      - name: 'CLI smoke: forced-unelevated via runas (best-effort)'
+        shell: pwsh
+        run: |
+          $checkLines = @(& .\build\synsight-cli.exe check --json)
+          if ($LASTEXITCODE -ne 0) { throw "check --json exited $LASTEXITCODE" }
+          $stream = @($checkLines | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.type -eq 'check' -and $_.subsystem -eq 'stream' })
+          if ($stream.Count -ne 1 -or $stream[0].supported -isnot [bool]) {
+            throw "runas smoke: could not read stream support from check --json; got: $($checkLines -join ' | ')"
+          }
+          if ($stream[0].supported -ne $true) {
+            Write-Host 'runas smoke: skipped (measured stream unsupported: the runner token is not elevated)'
+            $LASTEXITCODE = 0
+            exit 0
+          }
+
+          function Read-RunasExitCode([string]$path) {
+            $text = ([string](Get-Content -Raw -LiteralPath $path -ErrorAction SilentlyContinue)).Trim()
+            if ($text -match '^\d+$') { return [int]$text }
+            return $null
+          }
+
+          $cli = (Resolve-Path '.\build\synsight-cli.exe').Path
+          $checkOut = Join-Path $env:RUNNER_TEMP 'synsight-runas-check-stdout.txt'
+          $checkErr = Join-Path $env:RUNNER_TEMP 'synsight-runas-check-stderr.txt'
+          $checkExit = Join-Path $env:RUNNER_TEMP 'synsight-runas-check-exit.txt'
+          $monitorOut = Join-Path $env:RUNNER_TEMP 'synsight-runas-monitor-stdout.txt'
+          $monitorErr = Join-Path $env:RUNNER_TEMP 'synsight-runas-monitor-stderr.txt'
+          $monitorExit = Join-Path $env:RUNNER_TEMP 'synsight-runas-monitor-exit.txt'
+          Remove-Item -LiteralPath $checkOut, $checkErr, $checkExit, $monitorOut, $monitorErr, $monitorExit -ErrorAction SilentlyContinue
+
+          # runas launches the command without propagating its exit code, so
+          # cmd /c wraps the redirections and writes the exit code to a file.
+          # cmd /v:on is needed: %ERRORLEVEL% on the same compound line expands
+          # to the stale pre-command value; !ERRORLEVEL! is evaluated when
+          # echo runs.
+          $checkCommand = 'cmd /v:on /c ""' + $cli + '" check --json > "' + $checkOut + '" 2> "' + $checkErr + '" & echo !ERRORLEVEL! > "' + $checkExit + '""'
+          try {
+            & runas.exe '/trustlevel:0x20000' $checkCommand
+            $runasCheckExit = $LASTEXITCODE
+          } catch {
+            $runasCheckExit = -1
+            Write-Warning "runas check: could not launch runas: $_"
+          }
+          $deadline = (Get-Date).AddSeconds(30)
+          while ($runasCheckExit -eq 0 -and -not (Test-Path -LiteralPath $checkExit) -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 250
+          }
+          $unelevatedCheckExit = $null
+          if (Test-Path -LiteralPath $checkExit) { $unelevatedCheckExit = Read-RunasExitCode $checkExit }
+          if ($runasCheckExit -ne 0 -or $null -eq $unelevatedCheckExit) {
+            Write-Warning "runas check: launch failed (runas exit $runasCheckExit, exit file present: $(Test-Path -LiteralPath $checkExit)); skipping the forced-unelevated check assertion"
+          } else {
+            if ($unelevatedCheckExit -ne 0) {
+              throw "runas check: expected exit 0, got $unelevatedCheckExit; stderr: $([string](Get-Content -Raw -ErrorAction SilentlyContinue $checkErr))"
+            }
+            $unelevatedCheckLines = @(Get-Content -LiteralPath $checkOut -ErrorAction SilentlyContinue)
+            $unelevatedStream = @($unelevatedCheckLines | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.type -eq 'check' -and $_.subsystem -eq 'stream' })
+            if ($unelevatedStream.Count -ne 1 -or $unelevatedStream[0].supported -ne $false -or $unelevatedStream[0].reason -ne 'InsufficientPrivileges') {
+              throw "runas check: expected stream supported=false with reason=InsufficientPrivileges; got: $($unelevatedCheckLines -join ' | ')"
+            }
+          }
+
+          $monitorCommand = 'cmd /v:on /c ""' + $cli + '" monitor --duration 1 > "' + $monitorOut + '" 2> "' + $monitorErr + '" & echo !ERRORLEVEL! > "' + $monitorExit + '""'
+          try {
+            & runas.exe '/trustlevel:0x20000' $monitorCommand
+            $runasMonitorExit = $LASTEXITCODE
+          } catch {
+            $runasMonitorExit = -1
+            Write-Warning "runas monitor: could not launch runas: $_"
+          }
+          $deadline = (Get-Date).AddSeconds(30)
+          while ($runasMonitorExit -eq 0 -and -not (Test-Path -LiteralPath $monitorExit) -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 250
+          }
+          $unelevatedMonitorExit = $null
+          if (Test-Path -LiteralPath $monitorExit) { $unelevatedMonitorExit = Read-RunasExitCode $monitorExit }
+          if ($runasMonitorExit -ne 0 -or $null -eq $unelevatedMonitorExit) {
+            Write-Warning "runas monitor: launch failed (runas exit $runasMonitorExit, exit file present: $(Test-Path -LiteralPath $monitorExit)); skipping the forced-unelevated monitor assertion"
+          } else {
+            $unelevatedMonitorStdout = [string](Get-Content -Raw -LiteralPath $monitorOut -ErrorAction SilentlyContinue)
+            $unelevatedMonitorStderr = [string](Get-Content -Raw -LiteralPath $monitorErr -ErrorAction SilentlyContinue)
+            if ($unelevatedMonitorExit -ne 3) {
+              throw "runas monitor: expected exit 3, got $unelevatedMonitorExit; stderr: $unelevatedMonitorStderr"
+            }
+            if ($unelevatedMonitorStderr -notmatch 'stream') {
+              throw "runas monitor: stderr does not name the stream absence: $unelevatedMonitorStderr"
+            }
+            if ($unelevatedMonitorStdout.Length -ne 0) {
+              throw "runas monitor: refused command must keep stdout empty; got: $unelevatedMonitorStdout"
+            }
+          }
+          # The runner appends 'exit $LASTEXITCODE' after this script; a failed
+          # runas launch leaves it non-zero, so reset it — this step is
+          # evidence, not a gate.
           $LASTEXITCODE = 0
 
       # Windows release artifacts (windows-v1 task 5.1, design.md Decision 7):

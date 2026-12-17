@@ -233,7 +233,8 @@ endif()
 # monitor, sync — a thin adapter over the public API (SS-12, SS-13,
 # design.md Decision 10). The Windows probe split has landed (design.md
 # Decision 6): under _WIN32 src/cli.cpp calls windows10::probe_windows10()
-# and refuses monitor/sync, so the target builds on both hosts.
+# and runs monitor/sync on an elevated token (refusing unelevated with exit
+# 3), so the target builds on both hosts.
 add_executable(synsight-cli src/cli.cpp)
 target_link_libraries(synsight-cli PRIVATE synsight)
 target_include_directories(synsight-cli PRIVATE
@@ -349,6 +350,9 @@ synsight_add_unit_test(test_etw_housekeeping)
 # windows-v1 slice 4: platform-independent CLI address formatter (design.md
 # Decision 6); no POSIX headers, so it runs on both hosts.
 synsight_add_unit_test(test_cli_format_address)
+# windows-v2 task 4.1: pure elevation → stream-support mapping (design.md
+# Decision 5) and the CLI stream refusal wording; no POSIX headers, both hosts.
+synsight_add_unit_test(test_windows10_probe)
 if(NOT WIN32)
   # <sys/stat.h>, <unistd.h>: fixture /proc tree with symlinks and ::getpid().
   synsight_add_unit_test(test_proc_walk)

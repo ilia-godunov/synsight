@@ -4,7 +4,8 @@ How to build `libsynsight` + `synsight-cli` and run the test suites from a
 clean checkout. Sections 1–6 cover the Linux (Ubuntu 24.04) path — the full
 implementation target, snapshot + live event stream — with the tested
 reference Ubuntu 24.04 on kernel `6.8.0-155-generic`, amd64. Section 7 covers
-the Windows 10 (1809+) path (MSVC, snapshot only; ADR-0018).
+the Windows 10 (1809+) path (MSVC; snapshot plus the elevated event stream;
+ADR-0018).
 
 On Linux, two privilege tiers exist by design (ADR-0005, ADR-0010):
 
@@ -153,9 +154,11 @@ The install ships the 8 public headers, `libsynsight.a`, `synsight-cli`, and
 ## 7. Building on Windows (MSVC)
 
 Windows 10 version 1809+ / Server 2019+ (build 17763) is supported for the
-point-in-time **snapshot** backend via the IP Helper API (ADR-0018). The live
-event stream does not exist on Windows yet (`windows-v2`): `check` reports the
-stream unsupported and `monitor` / `sync` are refused with exit code 3.
+point-in-time **snapshot** backend via the IP Helper API (ADR-0018) and, since
+`windows-v2`, the live ETW event stream — gated on elevation (design.md
+Decision 5). An elevated process runs the stream in `monitor` / `sync`; an
+unelevated one exits 3 with a stderr diagnostic naming the stream absence
+before a session starts; `check` reports the stream truth per elevation.
 
 ### Prerequisites
 
@@ -170,8 +173,9 @@ stream unsupported and `monitor` / `sync` are refused with exit code 3.
   supported (ADR-0018).
 - No libbpf, clang, bpftool or Linux headers are needed: the Linux backend
   and BPF pipeline are gated out under the CMake `WIN32` variable, and the
-  Windows library links only the Windows system libraries `iphlpapi` and
-  `mincore`.
+  Windows library links the Windows system libraries `iphlpapi`, `mincore`,
+  `advapi32` and `powrprof` (`advapi32` for the ETW session/consumer APIs,
+  `powrprof` for the resume re-anchor notification; `windows-v2` task 3.4).
 
 ### Configure, build and test
 
@@ -183,20 +187,31 @@ ctest --test-dir build --output-on-failure
 
 This produces `build\synsight.lib`, `build\synsight-cli.exe` and the test
 binaries. The hermetic suite — the platform-independent core tests, the pure
-IP Helper parser tests and the platform-independent CLI formatter test — needs
-no privileges. `SYNSIGHT_PRIVILEGED_TESTS=OFF` matches `scripts/verify.sh` and
+IP Helper parser tests, the pure ETW decoder/clock/state-machine/cache tests
+and the platform-independent CLI formatter and probe-mapping tests — needs no
+privileges. `SYNSIGHT_PRIVILEGED_TESTS=OFF` matches `scripts/verify.sh` and
 the CI job.
 
 The `.github/workflows/ci.yml` `windows` job runs exactly those three commands
-on `windows-latest` with MSVC + Ninja and then runs CLI smoke steps
-(`check --json`, `snapshot --json`, and the `monitor`/`sync` refusals). When
-green, the job proves that the platform-free core, the pure IP Helper parsers
-and the CLI compile under MSVC, that the platform-independent hermetic tests
-pass, and that the CLI's Windows command contract holds. It does **not** prove
-live Win32 API behaviour — IP Helper table contents, token elevation,
-`OpenProcess` + `QueryFullProcessImageNameW` attribution, and the exact
-unelevated table-class behaviour are verified on the owner's real Windows
-machines in task 4.3 of `windows-v1`.
+on `windows-latest` with MSVC + Ninja and then runs elevation-adaptive CLI
+smoke steps. `check --json` asserts the snapshot record and the stream
+record's consistency (`supported` true with no `reason`, or false with
+`InsufficientPrivileges`); `snapshot --json` checks the JSONL shape.
+`monitor --duration 1` and `sync --window 1` run the stream when the measured
+stream record says supported (the hosted runner is elevated) — asserting exit
+0 and the start note — and otherwise assert the unelevated refusal (exit 3,
+stderr naming the stream, stdout empty). When the runner is elevated, a
+best-effort `runas /trustlevel:0x20000` step additionally exercises `check
+--json` and `monitor --duration 1` under a filtered (unelevated) token and
+asserts the refusal; a failed runas launch is a warning, not a gate. When
+green, the job proves that the platform-free core, the pure IP Helper/ETW
+parsers and the CLI compile under MSVC, that the platform-independent
+hermetic tests pass, and that the CLI's Windows command contract holds at the
+runner's elevation. It does **not** prove live Win32 API behaviour — IP Helper
+table contents, token elevation, `OpenProcess` + `QueryFullProcessImageNameW`
+attribution, the exact unelevated table-class behaviour, and live ETW event
+content are verified on the owner's real Windows machines in task 4.3 of
+`windows-v2`.
 
 ### What works on Windows
 
@@ -207,10 +222,12 @@ machines in task 4.3 of `windows-v1`.
 .\build\synsight-cli.exe snapshot --json
 ```
 
-- `check` reports `snapshot` supported and `stream` unsupported with reason
-  `InsufficientPrivileges` (the agreed stream-absence convention, design.md
-  Decision 6). The human output also reports the measured elevation and
-  IP Helper availability. Exit code 0; stderr stays empty.
+- `check` reports `snapshot` supported, and `stream` supported when the
+  process holds an elevated (Administrator) token and unsupported with reason
+  `InsufficientPrivileges` otherwise (the reason now means "the stream needs
+  an elevated token" — windows-v2 design.md Decision 5). The human output
+  also reports the measured elevation and IP Helper availability. Exit code 0;
+  stderr stays empty.
 - `snapshot` emits the current connection set in the same human and JSONL
   shapes as Linux. The OWNER_PID table classes return the full connection
   table at both elevation levels (ADR-0020); the unelevated-vs-elevated
@@ -221,9 +238,16 @@ machines in task 4.3 of `windows-v1`.
   ADR-0020 keeps this unchanged from ADR-0018). UDP rows are bound endpoints
   with a zero remote endpoint, because the IP Helper OWNER_PID UDP tables
   carry no remote address.
-- `monitor` and `sync` are refused: they exit 3 with a stderr diagnostic
-  naming the stream absence, before starting a session or touching a trace
-  file. The event stream is `windows-v2`.
+- `monitor` and `sync` run the ETW event stream when the process is
+  elevated, reporting events in the same shapes as Linux. An unelevated
+  process exits 3 with a stderr diagnostic naming the stream absence and the
+  elevation requirement (`InsufficientPrivileges`; `start_stream()` stops any
+  partial session before returning, so no session is left running). The
+  shared monitor/sync path opens `--trace-file` before calling `start()`, as
+  on Linux, so an unelevated `--trace-file` run creates or truncates that
+  file before the refusal; without `--trace-file` nothing is written before
+  the refusal. Live stream behaviour is being verified in task 4.3 of
+  `windows-v2`.
 
 ## Gotchas
 

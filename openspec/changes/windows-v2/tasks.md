@@ -196,11 +196,38 @@ table dies with the archive (the poc-v1/windows-v1 rule).
 
 ## 4. CLI, live, docs
 
-- [ ] 4.1 CLI: un-refuse `monitor`/`sync` on Windows — remove the `_WIN32`
+- [x] 4.1 CLI: un-refuse `monitor`/`sync` on Windows — remove the `_WIN32`
   exit-3 branch; `check` reports stream truth per elevation. Verify: Windows CI
   smoke updated (elevated monitor starts, unelevated exits 3).
-- [ ] 4.2 Docs: `docs/building.md` Windows section, README stream-support note.
+  — Evidence (host-provable half; the elevation-dependent MSVC half is
+  written-unverified and left for the post-push Windows CI job — the
+  elevation branch of the check smoke, the elevated monitor/sync smokes, the
+  forced-unelevated runas smoke, and the MSVC compile of the shared
+  monitor/sync body — with 4.3 live as the behavioural gate):
+  `scripts/verify.sh` green on the final tree (Linux build unchanged, 35/35
+  tests, clang-tidy, openspec validate 10/10) — the refusal removal makes the
+  Linux monitor/sync body the shared path, so the Linux gate directly proves
+  the shared-path restructure; `unit.test_windows10_probe` green — the pure
+  elevation→stream_supported mapping (4 cases; only elevated+query-ok claims
+  support, unknown elevation never does) and both refusal texts (the Windows
+  detail names the stream absence and the elevation requirement; the Linux
+  detail is byte-identical to the pre-refactor text); Linux CLI smoke —
+  `monitor` exits 3, stdout empty, stderr unchanged by the refactor; ci.yml
+  yaml.safe_load-parsed (14 windows steps, the 5 pwsh smokes
+  elevation-adaptive with the refusal assertions preserved on the unelevated
+  branch).
+- [x] 4.2 Docs: `docs/building.md` Windows section, README stream-support note.
   Verify: rendered, correct.
+  — Evidence: `docs/building.md` §7 and README updated to the
+  elevation-conditional contract (elevated monitor/sync run the ETW stream;
+  unelevated exit 3 with a stderr diagnostic naming the stream absence before
+  a session starts; `check` reports stream truth per elevation; the
+  trace-file-opens-before-start caveat stated; the link libraries corrected
+  to iphlpapi/mincore/advapi32/powrprof, windows-v2 task 3.4). QA
+  read-render: section numbering sequential, code fences balanced, referenced
+  files exist, no claim contradicts the cli delta spec or design.md
+  Decision 5; verify.sh green proves the tree with the doc edits builds and
+  tests unchanged.
 - [ ] 4.3 Live verification on the owner's Windows machines (human bridge):
   elevated monitor produces TCP attempt/establish/close + UDP flow events on
   real traffic; unelevated monitor exits 3; `(PID, CreateTime)` identity

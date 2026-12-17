@@ -4,8 +4,7 @@
 // the translation unit is empty on Linux: verify.sh runs clang-tidy over
 // every src/*.cpp and <windows.h> does not exist on this host. An empty TU
 // passes the naming gate; the definitions below compile only under MSVC on
-// the Windows CI job, where CMake selects this file under WIN32 (design.md
-// Decision 7).
+// the Windows CI job, where CMake selects this file under WIN32.
 #ifdef _WIN32
 
 #include "windows10_probe.hpp"
@@ -27,6 +26,11 @@ Windows10Probe probe_windows10() noexcept {
     }
     CloseHandle(token);
   }
+  // Stream support is measured from the ambient token (windows-v2 design.md
+  // Decision 5): elevated AND the token query succeeded; unknown elevation
+  // never claims support.
+  probe.stream_supported =
+      stream_supported_from_elevation(probe.token_query_ok, probe.elevated);
   // IP Helper availability (task 2.2): the extended-table entry points
   // resolve from iphlpapi.dll. Deterministic and privilege-independent —
   // unlike a live sizing call, which would conflate "API exists" with
