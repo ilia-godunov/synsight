@@ -64,7 +64,7 @@ Design-level goals:
   injected clocks). Everything that can only be wrong on Windows (live API
   behaviour) sits behind a thin transport exercised through the human bridge
   (the windows-v1 task-4.3 pattern) — which is also where the spike's
-  residuals are measured (Decision 7).
+  residuals are measured (Decision 6).
 - Loss is never silent and attribution never fabricates: `EventsLost` reaches
   `dropped_os_buffer()`; an unresolvable owner is a marked record or a
   documented drop-by-rule (Decisions 3–5), never a guessed process.
@@ -181,7 +181,7 @@ seam's `ts_ns` fields are the product domain — the core must never see QPC.
 the product domain is applied once, at `BackendRecord` emission. This keeps
 the join exact (no round-trip through a translated domain) and is what makes
 the spike's unmeasured "QPC interval containment" real — the native consumer
-reads `EVENT_HEADER.TimeStamp` directly (Decision 7).
+reads `EVENT_HEADER.TimeStamp` directly (Decision 6).
 
 **Reconciliation with ADR-0019.** ADR-0019 rejects QPC *as the stored
 monotonic base*; the stored base here remains `QueryInterruptTime`, unchanged.
@@ -272,7 +272,7 @@ purpose (snapshot/stream comparability of identities) is unaffected.
 
 **The per-connection key.** `(local addr, local port, remote addr, remote
 port, PID)`, with the address family implicit in the addresses (a
-v4-mapped-v6 address is its own key — Decision 7). `connid` is deliberately
+v4-mapped-v6 address is its own key — Decision 6). `connid` is deliberately
 absent (spike: 0 in every event). Direction is not an explicit key
 component: every entry is outbound by construction, because only attempted
 connections enter the table. The payload's `PID` is authoritative for the
@@ -355,7 +355,7 @@ would otherwise swallow the socket-outlives-process fallback below, so such
 events go straight to the fallback or the un-attributed mark. This is the
 full containment check the spike could only approximate
 (`tracerpt` exposes wall `TimeCreated`); the native consumer reads
-`EVENT_HEADER.TimeStamp` and the live verification measures it (Decision 7).
+`EVENT_HEADER.TimeStamp` and the live verification measures it (Decision 6).
 
 **Tombstone.** `ProcessStop` does not evict; an entry is held until the
 stream's event horizon passes `Stop.QPC + W`. The horizon is the maximum QPC
@@ -365,7 +365,7 @@ buffer flush skew (network events stamped before the stop arrive after it),
 and inter-provider stamp fuzz within the session — `W` absorbs both. `W` is
 provisionally **15 s in QPC ticks** (the conservative end of the spike's
 5–15 s window) and is replaced by the measured skew in the live verification
-(Decision 7). Reaping rides the 1 s housekeeping cadence (the Linux
+(Decision 6). Reaping rides the 1 s housekeeping cadence (the Linux
 `reap_exec_cache` pattern).
 
 **Attribution output.** `PID` → `ProcessInfo{instance{pid,
