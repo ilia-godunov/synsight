@@ -156,6 +156,26 @@ precedent). Nothing here is ticked until its experiment has actually run.
   the stream's value" rationale (design.md Reconciliation 2 — a bit-identical
   pass falsifies that parenthetical while the 10 ms quantisation decision
   stands; the findings record must state which).
+  — Status (2026-12-17, session paused before this is resolved): NOT closed.
+  Snapshot-side captured — PID 17616 (`powershell`), `GetProcessTimes`
+  FILETIME `134419394636737410` — but the ETW-side `CreateTime` of a process
+  whose `ProcessStart` landed inside a session was not successfully captured.
+  Root cause of the drag: the last capture run omitted the `logman query`
+  confirmation after `create`, so the session may not have been live when the
+  probe process started; the process's `ProcessStart` event was therefore
+  absent from the ETL (the 13 events mentioning 17616 were thread events —
+  EventID 3/4/5 — where `Execution ProcessID=17616` names the owning process,
+  not a ProcessStart). This is exactly the reference-doc §4 caveat "Kernel-
+  Process sees only processes started after session start". Resume recipe (do
+  NOT re-derive): `logman create … -p "Microsoft-Windows-Kernel-Process" …
+  -ets` → `logman update … -p "Microsoft-Windows-Kernel-Network" -ets` →
+  **`logman query SynSightExp4 -ets` (confirm two Provider blocks)** →
+  `Start-Process powershell -NoProfile -Command 'Start-Sleep -Seconds 60'
+  -PassThru` (record `$p.Id` + `$p.StartTime.ToFileTime()`) → `Start-Sleep 3` →
+  `logman stop -ets` → tracerpt `-of XML -y` → extract `CreateTime` for that
+  PID from a `Kernel-Process` EventID 1 (ProcessStart) event. The bit-identical
+  match of the two `CreateTime` values is the Pass evidence. The ETL itself is
+  unreadable on the Linux host — all parsing is tracerpt on the Windows side.
 
 ## 5. Findings record and decision
 
