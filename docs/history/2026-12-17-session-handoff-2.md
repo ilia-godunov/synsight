@@ -5,8 +5,8 @@
 
 ## State at handoff
 
-- Branch `main`, **clean**, synced with `origin/main`. HEAD = `7da3b2b`
-  (raw UserData hex fixtures).
+- Branch `main`, **clean**, synced with `origin/main`. HEAD = `81de05a`
+  (CI allowlist fix; CI green on `50169307045`).
 - `windows-v2` change: slices 1–3 and slice-4 phase 1 (CLI+docs) are done and
   pushed. Slice 4.3 (live) is IN FLIGHT and surfaced a MAJOR defect that
   forced an architecture change. See "What happened today".
@@ -67,24 +67,28 @@ Rewrite the decoders + transport on TDH plans. Split:
 - Re-tick 1.1 + 1.3 only with green verify.sh evidence; leave MSVC-half to the
   orchestrator's CI tick after push.
 
-## Findings that live only in this conversation (carried forward)
+## Findings that lived only in this conversation — now all closed
 
-1. **Reconnect (Id=16) is now OBSERVED.** The raw-hex capture caught a real
-   `Kernel-Network Id=16` event (loopback 127.0.0.1). design.md Decision 3
-   still says "unobserved" — that wording is now stale. Disposition: architect
-   correction (update the Reconnect paragraph: observed once on loopback in the
-   hex capture; still not consumed by the state machine). Do NOT let the next
-   session inherit "unobserved" as fact.
-2. **Flash experiment observations (interim).** No rework cycle traceable to a
+1. **Reconnect (Id=16) observed once — CLOSED.** The raw-hex capture caught a
+   real `Kernel-Network Id=16` event; the architect decoded the bytes to
+   `10.9.9.3:13929 → 93.184.216.34:443` (real outbound HTTPS, NOT loopback —
+   a misattribution in the first handoff was corrected). design.md + tasks.md
+   4.4 now say "observed once; frequency/trigger unmeasured; unconsumed".
+2. **CI red on "Scan for secrets" — CLOSED.** The scanner false-positived on
+   long CamelCase ETW manifest symbols in `reference/kernel-network-manifest.xml`.
+   Fixed by allowlisting `openspec/changes/windows-v2/reference/` in
+   `scripts/check-secrets.sh` (both scan modes, negative control proved the
+   detector still catches real keys). CI green on `50169307045`.
+3. **Flash experiment observations (interim).** No rework cycle traceable to a
    wrong invariant in flash-authored code — every failure this session was a
    plan/design defect (unpinned offsets/opcodes), not a flash lane error. Two
    MSVC breakages were caught by gates (QA before commit, CI after push). Full
    evaluation still pending the reviewer gate + the owner's DeepSeek portal
    number; append to `docs/history/lessons-learned.md` then.
-3. **em-dash mojibake.** `src/cli.cpp` stream-refusal string renders `тАФ` on
+4. **em-dash mojibake.** `src/cli.cpp` stream-refusal string renders `тАФ` on
    the Windows ANSI console (em-dash in the user-facing string). Cosmetic;
    fix via implementer (role-owned code), ASCII-only.
-4. **Diagnostic dumpers** (`etw_dump.cpp`, `etw_hexdump.cpp`) live in the
+5. **Diagnostic dumpers** (`etw_dump.cpp`, `etw_hexdump.cpp`) live in the
    orchestrator's scratch dir, not the repo. They are diagnostic tooling, not
    project code; if worth keeping, commit them under reference/.
 
