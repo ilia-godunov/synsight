@@ -206,12 +206,14 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   real traffic; unelevated monitor exits 3; `(PID, CreateTime)` identity
   matches the snapshot. Measure the tombstone `W` skew and the QPC containment
   delta (design.md Decision 6/7). Verify: owner-confirmed output.
-- [ ] 4.4 Residual checks: capture-and-pin the remaining unpinned binary
-  layouts — v4 network events and the Kernel-Process tail (UnicodeString length
-  prefix, SID shape, `ProcessSequenceNumber` position/type), not just v6 — plus
-  IPv6 (dual-stack live run) and the socket-outlives-process edge (kill a
-  process mid-connection, observe the close's attribution). Verify:
-  owner-confirmed output.
+- [ ] 4.4 Residual checks: capture-and-pin the remaining unpinned constants and
+  layouts — the Kernel-Network task IDs 1000/1001 (`KERNEL_NETWORK_TASK_TCPIP`/
+  `UDPIP`; manifest-specified, never captured by the spike, a wrong value
+  silently silences network events), v4 network events and the Kernel-Process
+  tail (UnicodeString length prefix, SID shape, `ProcessSequenceNumber`
+  position/type), not just v6 — plus IPv6 (dual-stack live run) and the
+  socket-outlives-process edge (kill a process mid-connection, observe the
+  close's attribution). Verify: owner-confirmed output.
 
 ## 5. Release
 
