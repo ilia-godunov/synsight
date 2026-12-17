@@ -319,3 +319,31 @@ findings, dispositioned:
    files being frozen into the archive; a fix run for two cross-reference
    typos is disproportionate at archive time, and the correct references are
    recorded here so a future touch-up can apply them.
+
+### 2026-12-17 — implementer lane switched pro→flash (owner experiment, full switch)
+
+The `implementer` role (the platform-invariant code: `bpf/`, `src/linux/`,
+`src/core/`) was moved from the pro lane (`deepseek-v4-pro`) to the flash lane
+(`deepseek-flash` / DeepSeek V4.1-Flash) by owner decision — a **full switch**,
+not per-slice, to test how the newly improved V4.1-Flash handles implementation
+work. The `reviewer` gate stays pro and read-only, so it remains the independent
+check no matter which lane wrote the code; the run lead also stays pro (the
+lane applies to the subagents it spawns, never to the lead — delegation skill).
+
+Changed in four places at once, the drift lesson applied: a lane fact recorded
+in several files must change in the same commit. `.claude/agents/implementer.md`
+frontmatter `model: opus → haiku`; the role table in `AGENTS.md` and
+`docs/process.md` (`implementer | pro → flash`); the cost-control table in
+`docs/agents/settings.md`. The `haiku → deepseek-flash` mapping in
+`~/.claude/settings.json` was already correct and is unchanged.
+
+Success criteria to evaluate after the next `implementer`-owning slice
+(`windows-v2`): (1) no rework cycle traceable to a wrong invariant — the exact
+failure this lane split existed to prevent, plausible-but-wrong code that
+compiles and passes shallow tests; (2) `reviewer` findings comparable in rate
+and severity to the pro lane; (3) measured per-slice cost from the DeepSeek
+portal, not the local `modelUsage` estimate. Cheap to revert: one frontmatter
+line plus the three table rows.
+
+Status: **pending** — the result of this analysis is recorded here after the
+first windows-v2 implementer slice.
