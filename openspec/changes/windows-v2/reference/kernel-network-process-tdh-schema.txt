@@ -1,0 +1,542 @@
+===== PROVIDER Microsoft-Windows-Kernel-Network =====
+EVENT Id=10 Ver=0 Task=10 Opcode=10 TopProps=10
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 3] saddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] startime             InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] endtime              InType=8 OutType=8 Flags=0x0 Len=4
+  [ 8] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 9] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=11 Ver=0 Task=10 Opcode=11 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 3] saddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=12 Ver=0 Task=10 Opcode=12 TopProps=15
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 3] saddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] mss                  InType=6 OutType=6 Flags=0x0 Len=2
+  [ 7] sackopt              InType=6 OutType=6 Flags=0x0 Len=2
+  [ 8] tsopt                InType=6 OutType=6 Flags=0x0 Len=2
+  [ 9] wsopt                InType=6 OutType=6 Flags=0x0 Len=2
+  [10] rcvwin               InType=8 OutType=8 Flags=0x0 Len=4
+  [11] rcvwinscale          InType=6 OutType=6 Flags=0x0 Len=2
+  [12] sndwinscale          InType=6 OutType=6 Flags=0x0 Len=2
+  [13] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [14] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=13 Ver=0 Task=10 Opcode=13 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 3] saddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=14 Ver=0 Task=10 Opcode=14 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 3] saddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=15 Ver=0 Task=10 Opcode=15 TopProps=15
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 3] saddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] mss                  InType=6 OutType=6 Flags=0x0 Len=2
+  [ 7] sackopt              InType=6 OutType=6 Flags=0x0 Len=2
+  [ 8] tsopt                InType=6 OutType=6 Flags=0x0 Len=2
+  [ 9] wsopt                InType=6 OutType=6 Flags=0x0 Len=2
+  [10] rcvwin               InType=8 OutType=8 Flags=0x0 Len=4
+  [11] rcvwinscale          InType=6 OutType=6 Flags=0x0 Len=2
+  [12] sndwinscale          InType=6 OutType=6 Flags=0x0 Len=2
+  [13] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [14] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=16 Ver=0 Task=10 Opcode=16 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 3] saddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=17 Ver=0 Task=10 Opcode=17 TopProps=2
+  [ 0] Proto                InType=6 OutType=6 Flags=0x0 Len=2
+  [ 1] FailureCode          InType=6 OutType=6 Flags=0x0 Len=2
+EVENT Id=18 Ver=0 Task=10 Opcode=18 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 3] saddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=26 Ver=0 Task=10 Opcode=10 TopProps=10
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 3] saddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] startime             InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] endtime              InType=8 OutType=8 Flags=0x0 Len=4
+  [ 8] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 9] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=27 Ver=0 Task=10 Opcode=11 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 3] saddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=28 Ver=0 Task=10 Opcode=12 TopProps=15
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 3] saddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] mss                  InType=6 OutType=6 Flags=0x0 Len=2
+  [ 7] sackopt              InType=6 OutType=6 Flags=0x0 Len=2
+  [ 8] tsopt                InType=6 OutType=6 Flags=0x0 Len=2
+  [ 9] wsopt                InType=6 OutType=6 Flags=0x0 Len=2
+  [10] rcvwin               InType=8 OutType=8 Flags=0x0 Len=4
+  [11] rcvwinscale          InType=6 OutType=6 Flags=0x0 Len=2
+  [12] sndwinscale          InType=6 OutType=6 Flags=0x0 Len=2
+  [13] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [14] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=29 Ver=0 Task=10 Opcode=13 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 3] saddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=30 Ver=0 Task=10 Opcode=14 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 3] saddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=31 Ver=0 Task=10 Opcode=15 TopProps=15
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 3] saddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] mss                  InType=6 OutType=6 Flags=0x0 Len=2
+  [ 7] sackopt              InType=6 OutType=6 Flags=0x0 Len=2
+  [ 8] tsopt                InType=6 OutType=6 Flags=0x0 Len=2
+  [ 9] wsopt                InType=6 OutType=6 Flags=0x0 Len=2
+  [10] rcvwin               InType=8 OutType=8 Flags=0x0 Len=4
+  [11] rcvwinscale          InType=6 OutType=6 Flags=0x0 Len=2
+  [12] sndwinscale          InType=6 OutType=6 Flags=0x0 Len=2
+  [13] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [14] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=32 Ver=0 Task=10 Opcode=16 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 3] saddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=34 Ver=0 Task=10 Opcode=18 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 3] saddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=42 Ver=0 Task=11 Opcode=42 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 3] saddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=43 Ver=0 Task=11 Opcode=43 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 3] saddr                InType=8 OutType=23 Flags=0x0 Len=4
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=49 Ver=0 Task=11 Opcode=49 TopProps=2
+  [ 0] Proto                InType=6 OutType=6 Flags=0x0 Len=2
+  [ 1] FailureCode          InType=6 OutType=6 Flags=0x0 Len=2
+EVENT Id=58 Ver=0 Task=11 Opcode=42 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 3] saddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=59 Ver=0 Task=11 Opcode=43 TopProps=8
+  [ 0] PID                  InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] size                 InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] daddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 3] saddr                InType=14 OutType=24 Flags=0x10 Len=16
+  [ 4] dport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 5] sport                InType=6 OutType=22 Flags=0x0 Len=2
+  [ 6] seqnum               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] connid               InType=8 OutType=8 Flags=0x0 Len=4
+
+===== PROVIDER Microsoft-Windows-Kernel-Process =====
+EVENT Id=1 Ver=0 Task=1 Opcode=1 TopProps=5
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] CreateTime           InType=17 OutType=2 Flags=0x0 Len=8
+  [ 2] ParentProcessID      InType=8 OutType=20 Flags=0x0 Len=4
+  [ 3] SessionID            InType=8 OutType=8 Flags=0x0 Len=4
+  [ 4] ImageName            InType=1 OutType=1 Flags=0x0 Len=0
+EVENT Id=2 Ver=0 Task=2 Opcode=2 TopProps=9
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] CreateTime           InType=17 OutType=2 Flags=0x0 Len=8
+  [ 2] ExitTime             InType=17 OutType=2 Flags=0x0 Len=8
+  [ 3] ExitCode             InType=8 OutType=8 Flags=0x0 Len=4
+  [ 4] TokenElevationType   InType=8 OutType=8 Flags=0x0 Len=4
+  [ 5] HandleCount          InType=8 OutType=8 Flags=0x0 Len=4
+  [ 6] CommitCharge         InType=10 OutType=10 Flags=0x0 Len=8
+  [ 7] CommitPeak           InType=10 OutType=10 Flags=0x0 Len=8
+  [ 8] ImageName            InType=2 OutType=1 Flags=0x0 Len=0
+EVENT Id=3 Ver=0 Task=3 Opcode=1 TopProps=9
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] ThreadID             InType=8 OutType=21 Flags=0x0 Len=4
+  [ 2] StackBase            InType=16 OutType=19 Flags=0x0 Len=8
+  [ 3] StackLimit           InType=16 OutType=19 Flags=0x0 Len=8
+  [ 4] UserStackBase        InType=16 OutType=19 Flags=0x0 Len=8
+  [ 5] UserStackLimit       InType=16 OutType=19 Flags=0x0 Len=8
+  [ 6] StartAddr            InType=16 OutType=19 Flags=0x0 Len=8
+  [ 7] Win32StartAddr       InType=16 OutType=19 Flags=0x0 Len=8
+  [ 8] TebBase              InType=16 OutType=19 Flags=0x0 Len=8
+EVENT Id=4 Ver=0 Task=4 Opcode=2 TopProps=9
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] ThreadID             InType=8 OutType=21 Flags=0x0 Len=4
+  [ 2] StackBase            InType=16 OutType=19 Flags=0x0 Len=8
+  [ 3] StackLimit           InType=16 OutType=19 Flags=0x0 Len=8
+  [ 4] UserStackBase        InType=16 OutType=19 Flags=0x0 Len=8
+  [ 5] UserStackLimit       InType=16 OutType=19 Flags=0x0 Len=8
+  [ 6] StartAddr            InType=16 OutType=19 Flags=0x0 Len=8
+  [ 7] Win32StartAddr       InType=16 OutType=19 Flags=0x0 Len=8
+  [ 8] TebBase              InType=16 OutType=19 Flags=0x0 Len=8
+EVENT Id=5 Ver=0 Task=5 Opcode=0 TopProps=7
+  [ 0] ImageBase            InType=16 OutType=19 Flags=0x0 Len=8
+  [ 1] ImageSize            InType=16 OutType=19 Flags=0x0 Len=8
+  [ 2] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 3] ImageCheckSum        InType=8 OutType=8 Flags=0x0 Len=4
+  [ 4] TimeDateStamp        InType=8 OutType=8 Flags=0x0 Len=4
+  [ 5] DefaultBase          InType=16 OutType=19 Flags=0x0 Len=8
+  [ 6] ImageName            InType=1 OutType=1 Flags=0x0 Len=0
+EVENT Id=6 Ver=0 Task=6 Opcode=0 TopProps=7
+  [ 0] ImageBase            InType=16 OutType=19 Flags=0x0 Len=8
+  [ 1] ImageSize            InType=16 OutType=19 Flags=0x0 Len=8
+  [ 2] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 3] ImageCheckSum        InType=8 OutType=8 Flags=0x0 Len=4
+  [ 4] TimeDateStamp        InType=8 OutType=8 Flags=0x0 Len=4
+  [ 5] DefaultBase          InType=16 OutType=19 Flags=0x0 Len=8
+  [ 6] ImageName            InType=1 OutType=1 Flags=0x0 Len=0
+EVENT Id=7 Ver=0 Task=7 Opcode=0 TopProps=4
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] ThreadID             InType=8 OutType=21 Flags=0x0 Len=4
+  [ 2] OldPriority          InType=4 OutType=4 Flags=0x0 Len=1
+  [ 3] NewPriority          InType=4 OutType=4 Flags=0x0 Len=1
+EVENT Id=8 Ver=0 Task=8 Opcode=0 TopProps=4
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] ThreadID             InType=8 OutType=21 Flags=0x0 Len=4
+  [ 2] OldPriority          InType=4 OutType=4 Flags=0x0 Len=1
+  [ 3] NewPriority          InType=4 OutType=4 Flags=0x0 Len=1
+EVENT Id=9 Ver=0 Task=9 Opcode=0 TopProps=4
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] ThreadID             InType=8 OutType=21 Flags=0x0 Len=4
+  [ 2] OldPriority          InType=4 OutType=4 Flags=0x0 Len=1
+  [ 3] NewPriority          InType=4 OutType=4 Flags=0x0 Len=1
+EVENT Id=10 Ver=0 Task=10 Opcode=0 TopProps=4
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] ThreadID             InType=8 OutType=21 Flags=0x0 Len=4
+  [ 2] OldPriority          InType=4 OutType=4 Flags=0x0 Len=1
+  [ 3] NewPriority          InType=4 OutType=4 Flags=0x0 Len=1
+EVENT Id=11 Ver=0 Task=11 Opcode=1 TopProps=1
+  [ 0] FrozenProcessID      InType=8 OutType=20 Flags=0x0 Len=4
+EVENT Id=12 Ver=0 Task=11 Opcode=2 TopProps=1
+  [ 0] FrozenProcessID      InType=8 OutType=20 Flags=0x0 Len=4
+EVENT Id=13 Ver=0 Task=13 Opcode=1 TopProps=3
+  [ 0] Container ID         InType=15 OutType=14 Flags=0x0 Len=16
+  [ 1] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] StatusCode           InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=14 Ver=0 Task=14 Opcode=2 TopProps=3
+  [ 0] Container ID         InType=15 OutType=14 Flags=0x0 Len=16
+  [ 1] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] StatusCode           InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=15 Ver=0 Task=15 Opcode=0 TopProps=10
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] CreateTime           InType=17 OutType=2 Flags=0x0 Len=8
+  [ 2] ParentProcessID      InType=8 OutType=20 Flags=0x0 Len=4
+  [ 3] SessionID            InType=8 OutType=8 Flags=0x0 Len=4
+  [ 4] Flags                InType=8 OutType=8 Flags=0x0 Len=4
+  [ 5] ImageName            InType=1 OutType=1 Flags=0x0 Len=0
+  [ 6] ImageChecksum        InType=8 OutType=18 Flags=0x0 Len=4
+  [ 7] TimeDateStamp        InType=8 OutType=18 Flags=0x0 Len=4
+  [ 8] PackageFullName      InType=1 OutType=1 Flags=0x0 Len=0
+  [ 9] PackageRelativeAppId InType=1 OutType=1 Flags=0x0 Len=0
+EVENT Id=16 Ver=0 Task=0 Opcode=0 TopProps=0
+EVENT Id=17 Ver=0 Task=16 Opcode=1 TopProps=3
+  [ 0] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] DiskIoAttribution    InType=16 OutType=19 Flags=0x0 Len=8
+  [ 2] StatusCode           InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=18 Ver=0 Task=16 Opcode=2 TopProps=3
+  [ 0] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] DiskIoAttribution    InType=16 OutType=19 Flags=0x0 Len=8
+  [ 2] StatusCode           InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=19 Ver=0 Task=17 Opcode=1 TopProps=6
+  [ 0] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] IoRateControl        InType=16 OutType=19 Flags=0x0 Len=8
+  [ 2] ControlType          InType=8 OutType=8 Flags=0x0 Len=4
+  [ 3] RateType             InType=8 OutType=8 Flags=0x0 Len=4
+  [ 4] RateAmount           InType=8 OutType=8 Flags=0x0 Len=4
+  [ 5] StatusCode           InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=20 Ver=0 Task=17 Opcode=2 TopProps=6
+  [ 0] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] IoRateControl        InType=16 OutType=19 Flags=0x0 Len=8
+  [ 2] ControlType          InType=8 OutType=8 Flags=0x0 Len=4
+  [ 3] RateType             InType=8 OutType=8 Flags=0x0 Len=4
+  [ 4] RateAmount           InType=8 OutType=8 Flags=0x0 Len=4
+  [ 5] StatusCode           InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=21 Ver=0 Task=18 Opcode=0 TopProps=2
+  [ 0] OldWorkOnBehalfThreadID InType=8 OutType=21 Flags=0x0 Len=4
+  [ 1] NewWorkOnBehalfThreadID InType=8 OutType=21 Flags=0x0 Len=4
+EVENT Id=22 Ver=0 Task=19 Opcode=0 TopProps=3
+  [ 0] Container ID         InType=15 OutType=14 Flags=0x0 Len=16
+  [ 1] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] State                InType=6 OutType=6 Flags=0x0 Len=2
+EVENT Id=23 Ver=0 Task=19 Opcode=1 TopProps=3
+  [ 0] Container ID         InType=15 OutType=14 Flags=0x0 Len=16
+  [ 1] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] MonitorName          InType=1 OutType=1 Flags=0x0 Len=0
+EVENT Id=24 Ver=0 Task=19 Opcode=2 TopProps=4
+  [ 0] Container ID         InType=15 OutType=14 Flags=0x0 Len=16
+  [ 1] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] Status               InType=8 OutType=31 Flags=0x0 Len=4
+  [ 3] MonitorName          InType=1 OutType=1 Flags=0x0 Len=0
+EVENT Id=25 Ver=0 Task=19 Opcode=1 TopProps=3
+  [ 0] Container ID         InType=15 OutType=14 Flags=0x0 Len=16
+  [ 1] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] MonitorName          InType=1 OutType=1 Flags=0x0 Len=0
+EVENT Id=26 Ver=0 Task=19 Opcode=2 TopProps=3
+  [ 0] Container ID         InType=15 OutType=14 Flags=0x0 Len=16
+  [ 1] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 2] MonitorName          InType=1 OutType=1 Flags=0x0 Len=0
+EVENT Id=1 Ver=1 Task=1 Opcode=1 TopProps=6
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] CreateTime           InType=17 OutType=2 Flags=0x0 Len=8
+  [ 2] ParentProcessID      InType=8 OutType=20 Flags=0x0 Len=4
+  [ 3] SessionID            InType=8 OutType=8 Flags=0x0 Len=4
+  [ 4] Flags                InType=8 OutType=8 Flags=0x0 Len=4
+  [ 5] ImageName            InType=1 OutType=1 Flags=0x0 Len=0
+EVENT Id=2 Ver=1 Task=2 Opcode=2 TopProps=15
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] CreateTime           InType=17 OutType=2 Flags=0x0 Len=8
+  [ 2] ExitTime             InType=17 OutType=2 Flags=0x0 Len=8
+  [ 3] ExitCode             InType=8 OutType=8 Flags=0x0 Len=4
+  [ 4] TokenElevationType   InType=8 OutType=8 Flags=0x0 Len=4
+  [ 5] HandleCount          InType=8 OutType=8 Flags=0x0 Len=4
+  [ 6] CommitCharge         InType=10 OutType=10 Flags=0x0 Len=8
+  [ 7] CommitPeak           InType=10 OutType=10 Flags=0x0 Len=8
+  [ 8] CPUCycleCount        InType=10 OutType=10 Flags=0x0 Len=8
+  [ 9] ReadOperationCount   InType=8 OutType=8 Flags=0x0 Len=4
+  [10] WriteOperationCount  InType=8 OutType=8 Flags=0x0 Len=4
+  [11] ReadTransferKiloBytes InType=8 OutType=8 Flags=0x0 Len=4
+  [12] WriteTransferKiloBytes InType=8 OutType=8 Flags=0x0 Len=4
+  [13] HardFaultCount       InType=8 OutType=8 Flags=0x0 Len=4
+  [14] ImageName            InType=2 OutType=1 Flags=0x0 Len=0
+EVENT Id=3 Ver=1 Task=3 Opcode=1 TopProps=10
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] ThreadID             InType=8 OutType=21 Flags=0x0 Len=4
+  [ 2] StackBase            InType=16 OutType=19 Flags=0x0 Len=8
+  [ 3] StackLimit           InType=16 OutType=19 Flags=0x0 Len=8
+  [ 4] UserStackBase        InType=16 OutType=19 Flags=0x0 Len=8
+  [ 5] UserStackLimit       InType=16 OutType=19 Flags=0x0 Len=8
+  [ 6] StartAddr            InType=16 OutType=19 Flags=0x0 Len=8
+  [ 7] Win32StartAddr       InType=16 OutType=19 Flags=0x0 Len=8
+  [ 8] TebBase              InType=16 OutType=19 Flags=0x0 Len=8
+  [ 9] SubProcessTag        InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=4 Ver=1 Task=4 Opcode=2 TopProps=11
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] ThreadID             InType=8 OutType=21 Flags=0x0 Len=4
+  [ 2] StackBase            InType=16 OutType=19 Flags=0x0 Len=8
+  [ 3] StackLimit           InType=16 OutType=19 Flags=0x0 Len=8
+  [ 4] UserStackBase        InType=16 OutType=19 Flags=0x0 Len=8
+  [ 5] UserStackLimit       InType=16 OutType=19 Flags=0x0 Len=8
+  [ 6] StartAddr            InType=16 OutType=19 Flags=0x0 Len=8
+  [ 7] Win32StartAddr       InType=16 OutType=19 Flags=0x0 Len=8
+  [ 8] TebBase              InType=16 OutType=19 Flags=0x0 Len=8
+  [ 9] SubProcessTag        InType=8 OutType=8 Flags=0x0 Len=4
+  [10] CycleTime            InType=10 OutType=19 Flags=0x0 Len=8
+EVENT Id=11 Ver=1 Task=11 Opcode=1 TopProps=2
+  [ 0] FrozenProcessID      InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] CreateTime           InType=17 OutType=2 Flags=0x0 Len=8
+EVENT Id=12 Ver=1 Task=11 Opcode=2 TopProps=2
+  [ 0] FrozenProcessID      InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] CreateTime           InType=17 OutType=2 Flags=0x0 Len=8
+EVENT Id=15 Ver=1 Task=15 Opcode=0 TopProps=15
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] ProcessSequenceNumber InType=10 OutType=10 Flags=0x0 Len=8
+  [ 2] CreateTime           InType=17 OutType=2 Flags=0x0 Len=8
+  [ 3] ParentProcessID      InType=8 OutType=20 Flags=0x0 Len=4
+  [ 4] ParentProcessSequenceNumber InType=10 OutType=10 Flags=0x0 Len=8
+  [ 5] SessionID            InType=8 OutType=8 Flags=0x0 Len=4
+  [ 6] Flags                InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] ProcessTokenElevationType InType=8 OutType=8 Flags=0x0 Len=4
+  [ 8] ProcessTokenIsElevated InType=8 OutType=8 Flags=0x0 Len=4
+  [ 9] MandatoryLabel       InType=19 OutType=1 Flags=0x0 Len=0
+  [10] ImageName            InType=1 OutType=1 Flags=0x0 Len=0
+  [11] ImageChecksum        InType=8 OutType=18 Flags=0x0 Len=4
+  [12] TimeDateStamp        InType=8 OutType=18 Flags=0x0 Len=4
+  [13] PackageFullName      InType=1 OutType=1 Flags=0x0 Len=0
+  [14] PackageRelativeAppId InType=1 OutType=1 Flags=0x0 Len=0
+EVENT Id=19 Ver=1 Task=17 Opcode=1 TopProps=14
+  [ 0] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] IoRateControl        InType=16 OutType=19 Flags=0x0 Len=8
+  [ 2] MaxIops              InType=10 OutType=10 Flags=0x0 Len=8
+  [ 3] MaxBandwidth         InType=10 OutType=10 Flags=0x0 Len=8
+  [ 4] MaxTimePercent       InType=10 OutType=10 Flags=0x0 Len=8
+  [ 5] ReservationIops      InType=10 OutType=10 Flags=0x0 Len=8
+  [ 6] ReservationBandwidth InType=10 OutType=10 Flags=0x0 Len=8
+  [ 7] ReservationTimePercent InType=10 OutType=10 Flags=0x0 Len=8
+  [ 8] CriticalReservationIops InType=10 OutType=10 Flags=0x0 Len=8
+  [ 9] CriticalReservationBandwidth InType=10 OutType=10 Flags=0x0 Len=8
+  [10] CriticalReservationTimePercent InType=10 OutType=10 Flags=0x0 Len=8
+  [11] ControlFlags         InType=8 OutType=8 Flags=0x0 Len=4
+  [12] VolumeName           InType=1 OutType=1 Flags=0x0 Len=0
+  [13] StatusCode           InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=20 Ver=1 Task=17 Opcode=2 TopProps=14
+  [ 0] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] IoRateControl        InType=16 OutType=19 Flags=0x0 Len=8
+  [ 2] MaxIops              InType=10 OutType=10 Flags=0x0 Len=8
+  [ 3] MaxBandwidth         InType=10 OutType=10 Flags=0x0 Len=8
+  [ 4] MaxTimePercent       InType=10 OutType=10 Flags=0x0 Len=8
+  [ 5] ReservationIops      InType=10 OutType=10 Flags=0x0 Len=8
+  [ 6] ReservationBandwidth InType=10 OutType=10 Flags=0x0 Len=8
+  [ 7] ReservationTimePercent InType=10 OutType=10 Flags=0x0 Len=8
+  [ 8] CriticalReservationIops InType=10 OutType=10 Flags=0x0 Len=8
+  [ 9] CriticalReservationBandwidth InType=10 OutType=10 Flags=0x0 Len=8
+  [10] CriticalReservationTimePercent InType=10 OutType=10 Flags=0x0 Len=8
+  [11] ControlFlags         InType=8 OutType=8 Flags=0x0 Len=4
+  [12] VolumeName           InType=1 OutType=1 Flags=0x0 Len=0
+  [13] StatusCode           InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=1 Ver=2 Task=1 Opcode=1 TopProps=10
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] CreateTime           InType=17 OutType=2 Flags=0x0 Len=8
+  [ 2] ParentProcessID      InType=8 OutType=20 Flags=0x0 Len=4
+  [ 3] SessionID            InType=8 OutType=8 Flags=0x0 Len=4
+  [ 4] Flags                InType=8 OutType=8 Flags=0x0 Len=4
+  [ 5] ImageName            InType=1 OutType=1 Flags=0x0 Len=0
+  [ 6] ImageChecksum        InType=8 OutType=18 Flags=0x0 Len=4
+  [ 7] TimeDateStamp        InType=8 OutType=18 Flags=0x0 Len=4
+  [ 8] PackageFullName      InType=1 OutType=1 Flags=0x0 Len=0
+  [ 9] PackageRelativeAppId InType=1 OutType=1 Flags=0x0 Len=0
+EVENT Id=2 Ver=2 Task=2 Opcode=2 TopProps=16
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] ProcessSequenceNumber InType=10 OutType=10 Flags=0x0 Len=8
+  [ 2] CreateTime           InType=17 OutType=2 Flags=0x0 Len=8
+  [ 3] ExitTime             InType=17 OutType=2 Flags=0x0 Len=8
+  [ 4] ExitCode             InType=8 OutType=8 Flags=0x0 Len=4
+  [ 5] TokenElevationType   InType=8 OutType=8 Flags=0x0 Len=4
+  [ 6] HandleCount          InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] CommitCharge         InType=10 OutType=10 Flags=0x0 Len=8
+  [ 8] CommitPeak           InType=10 OutType=10 Flags=0x0 Len=8
+  [ 9] CPUCycleCount        InType=10 OutType=10 Flags=0x0 Len=8
+  [10] ReadOperationCount   InType=8 OutType=8 Flags=0x0 Len=4
+  [11] WriteOperationCount  InType=8 OutType=8 Flags=0x0 Len=4
+  [12] ReadTransferKiloBytes InType=8 OutType=8 Flags=0x0 Len=4
+  [13] WriteTransferKiloBytes InType=8 OutType=8 Flags=0x0 Len=4
+  [14] HardFaultCount       InType=8 OutType=8 Flags=0x0 Len=4
+  [15] ImageName            InType=2 OutType=1 Flags=0x0 Len=0
+EVENT Id=19 Ver=2 Task=17 Opcode=1 TopProps=17
+  [ 0] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] IoRateControl        InType=16 OutType=19 Flags=0x0 Len=8
+  [ 2] MaxIops              InType=10 OutType=10 Flags=0x0 Len=8
+  [ 3] MaxBandwidth         InType=10 OutType=10 Flags=0x0 Len=8
+  [ 4] MaxTimePercent       InType=10 OutType=10 Flags=0x0 Len=8
+  [ 5] ReservationIops      InType=10 OutType=10 Flags=0x0 Len=8
+  [ 6] ReservationBandwidth InType=10 OutType=10 Flags=0x0 Len=8
+  [ 7] ReservationTimePercent InType=10 OutType=10 Flags=0x0 Len=8
+  [ 8] CriticalReservationIops InType=10 OutType=10 Flags=0x0 Len=8
+  [ 9] CriticalReservationBandwidth InType=10 OutType=10 Flags=0x0 Len=8
+  [10] CriticalReservationTimePercent InType=10 OutType=10 Flags=0x0 Len=8
+  [11] SoftMaxIops          InType=10 OutType=10 Flags=0x0 Len=8
+  [12] SoftMaxBandwidth     InType=10 OutType=10 Flags=0x0 Len=8
+  [13] SoftMaxTimePercent   InType=10 OutType=10 Flags=0x0 Len=8
+  [14] ControlFlags         InType=8 OutType=8 Flags=0x0 Len=4
+  [15] VolumeName           InType=1 OutType=1 Flags=0x0 Len=0
+  [16] StatusCode           InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=20 Ver=2 Task=17 Opcode=2 TopProps=17
+  [ 0] Job ID               InType=8 OutType=8 Flags=0x0 Len=4
+  [ 1] IoRateControl        InType=16 OutType=19 Flags=0x0 Len=8
+  [ 2] MaxIops              InType=10 OutType=10 Flags=0x0 Len=8
+  [ 3] MaxBandwidth         InType=10 OutType=10 Flags=0x0 Len=8
+  [ 4] MaxTimePercent       InType=10 OutType=10 Flags=0x0 Len=8
+  [ 5] ReservationIops      InType=10 OutType=10 Flags=0x0 Len=8
+  [ 6] ReservationBandwidth InType=10 OutType=10 Flags=0x0 Len=8
+  [ 7] ReservationTimePercent InType=10 OutType=10 Flags=0x0 Len=8
+  [ 8] CriticalReservationIops InType=10 OutType=10 Flags=0x0 Len=8
+  [ 9] CriticalReservationBandwidth InType=10 OutType=10 Flags=0x0 Len=8
+  [10] CriticalReservationTimePercent InType=10 OutType=10 Flags=0x0 Len=8
+  [11] SoftMaxIops          InType=10 OutType=10 Flags=0x0 Len=8
+  [12] SoftMaxBandwidth     InType=10 OutType=10 Flags=0x0 Len=8
+  [13] SoftMaxTimePercent   InType=10 OutType=10 Flags=0x0 Len=8
+  [14] ControlFlags         InType=8 OutType=8 Flags=0x0 Len=4
+  [15] VolumeName           InType=1 OutType=1 Flags=0x0 Len=0
+  [16] StatusCode           InType=8 OutType=8 Flags=0x0 Len=4
+EVENT Id=1 Ver=3 Task=1 Opcode=1 TopProps=15
+  [ 0] ProcessID            InType=8 OutType=20 Flags=0x0 Len=4
+  [ 1] ProcessSequenceNumber InType=10 OutType=10 Flags=0x0 Len=8
+  [ 2] CreateTime           InType=17 OutType=2 Flags=0x0 Len=8
+  [ 3] ParentProcessID      InType=8 OutType=20 Flags=0x0 Len=4
+  [ 4] ParentProcessSequenceNumber InType=10 OutType=10 Flags=0x0 Len=8
+  [ 5] SessionID            InType=8 OutType=8 Flags=0x0 Len=4
+  [ 6] Flags                InType=8 OutType=8 Flags=0x0 Len=4
+  [ 7] ProcessTokenElevationType InType=8 OutType=8 Flags=0x0 Len=4
+  [ 8] ProcessTokenIsElevated InType=8 OutType=8 Flags=0x0 Len=4
+  [ 9] MandatoryLabel       InType=19 OutType=1 Flags=0x0 Len=0
+  [10] ImageName            InType=1 OutType=1 Flags=0x0 Len=0
+  [11] ImageChecksum        InType=8 OutType=18 Flags=0x0 Len=4
+  [12] TimeDateStamp        InType=8 OutType=18 Flags=0x0 Len=4
+  [13] PackageFullName      InType=1 OutType=1 Flags=0x0 Len=0
+  [14] PackageRelativeAppId InType=1 OutType=1 Flags=0x0 Len=0
+=== SCHEMA DUMP DONE ===
