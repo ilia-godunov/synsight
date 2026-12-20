@@ -20,7 +20,7 @@ SHALL NOT be dropped because attribution failed.
 
 #### Scenario: Close delivered after the owning process exits
 - **WHEN** a close is observed for a connection whose owning process has exited
-- **THEN** the close is still delivered, attributed to the attempt-time process identity when the connection tuple is known, and marked incomplete otherwise
+- **THEN** the close is still delivered, attributed to the connection's established-time process identity when the connection tuple is known, and marked incomplete otherwise
 
 #### Scenario: Fully unknown close is marked, not dropped
 - **WHEN** a close is observed whose connection tuple is untracked and whose process cannot be attributed

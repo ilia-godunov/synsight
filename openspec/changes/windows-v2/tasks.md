@@ -189,7 +189,7 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   out of windows-v1's anonymous namespace — `windows10_backend.cpp` now
   includes and calls it) with exact FILETIME→Unix-ns quantised values, close
   fallback tuple-correlation then pid-0 `Completeness::ProcessExited` mark,
-  never drop (unresolvable attempt/accept/UDP still emitted marked),
+  never drop (unresolvable established/UDP still emitted marked),
   payload pid 0 never resolves via the cache (the unknown sentinel), and
   QPC→interrupt-ns applied at emission with the non-decreasing clamp and
   re-anchor.
@@ -213,7 +213,7 @@ table dies with the archive (the poc-v1/windows-v1 rule).
 - [x] 3.2 `Windows10Backend::start_stream`/`stop_stream` replace the
   `InsufficientPrivileges` stub; unelevated path keeps that convention via
   `EnableTraceEx2` failure with the hollow-session guard (design.md Decision 5).
-  `EventsLost` → `dropped_os_buffer()` + attempt-table flush. Verify: compiles
+  `EventsLost` → `dropped_os_buffer()` + connection-table flush. Verify: compiles
   under MSVC; Linux build unchanged (CI green).
   — Re-earned 2026-12-18 (Finding A); the evidence block is rewritten below.
   — Evidence (re-earned 2026-12-18, Finding A): `scripts/verify.sh` green on
@@ -223,7 +223,7 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   `if (!plan)` sites report to the sink after the `sink_ == nullptr` guard;
   the stream source counts one per event into `dropped_os_buffer()` and
   Warn-traces the failing `(ProviderGuid, EventId, Version, Is64Bit)` key
-  once per key, with no attempt-table flush; the unelevated hollow-session
+  once per key, with no connection-table flush; the unelevated hollow-session
   guard and EventsLost wiring are unchanged (every `EnableTraceEx2` failure
   stops the session before returning `InsufficientPrivileges`). The MSVC
   compile of the edited TUs is written-unverified on this host — the

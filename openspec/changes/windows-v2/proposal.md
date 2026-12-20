@@ -23,9 +23,10 @@ processes, bit-identical `(PID, CreateTime)` convergence with the snapshot).
   same parser/transport split that made the windows-v1 IP Helper parsers
   verifiable without a Windows host.
 - A **per-connection state machine** mapping the data-plane opcodes
-  (`Connection attempted` / `accepted`, `Data sent`/`received`, `Disconnect
-  issued`) onto `TcpTransition` (`Attempt`/`Established`/
-  `Close`) and `UdpDatagram`, with establishment-dedup and always-close.
+  (`Connection attempted` (12 — the client-side established signal, Variant A),
+  `Disconnect issued`, `Data sent`/`received`) onto `TcpTransition`
+  (`Established`/`Close`) and `UdpDatagram`, with establishment-dedup and
+  always-close.
 - A **process cache** seeded via `NtQuerySystemInformation(SystemProcessInformation)`
   (for processes that predate the session) and maintained by `Kernel-Process`
   `ProcessStart`/`ProcessStop`; key `(PID, ProcessSequenceNumber, CreateTime)`; a
@@ -67,9 +68,10 @@ Unchanged, recorded for an explicit capability map:
 
 1. **Mechanism** — a native user-mode ETW consumer (real-time session,
    `Kernel-Network` + `Kernel-Process`), per the spike's confirmed shape. No
-   kernel driver (`.sys`), no WFP, no `Microsoft-Windows-TCPIP` — the spike
-   showed `Kernel-Network` alone carries the full lifecycle including failed
-   attempts (`Connection attempted`) and disconnect-with-PID.
+   kernel driver (`.sys`), no WFP, no `Microsoft-Windows-TCPIP`. Variant A
+   keeps `Kernel-Network` alone; its limitations (no `SYN_SENT` phase, failed
+   attempts unobservable) are recorded in design.md Decision 2 and accepted by
+   the owner. Variant B (hybrid `Microsoft-Windows-TCPIP`) is deferred.
 2. **Privilege** — elevated execution is accepted for the stream (owner,
    2026-12-16); the library remains a passive consumer of the ambient token and
    never self-elevates (ADR-0018/0020). Unelevated `start_stream()` returns
