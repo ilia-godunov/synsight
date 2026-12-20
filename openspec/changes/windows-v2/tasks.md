@@ -396,6 +396,13 @@ table dies with the archive (the poc-v1/windows-v1 rule).
 
 ## 5. Release
 
-- [ ] 5.1 `v0.3.0` pre-release: `synsight-cli.exe` + `synsight.lib`, `release`
+- [x] 5.1 `v0.3.0` pre-release: `synsight-cli.exe` + `synsight.lib`, `release`
   role, matching the v0.2.0 pattern. Verify: artifacts uploaded; Linux release
   unchanged.
+  — Evidence: `v0.3.0` pre-release published 2026-12-21 —
+  https://github.com/ilia-godunov/synsight/releases/tag/v0.3.0 — assets
+  `synsight-cli.exe` (PE32+ x64 console, version string 0.3.0) and
+  `synsight.lib` (ar archive, 27 obj incl. tdh_schema_compiler/etw_transport/
+  etw_stream_source), built by the green CI run 50691419302. Linux release
+  unchanged (v0.1.2 remains current). Release notes carry the Variant-A
+  limitation (no attempt phase, failed attempts unobservable).
