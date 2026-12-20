@@ -104,9 +104,10 @@ Out of scope (deliberate, not deferred):
 
 ### Platform and quality
 
-- **SS-14 Linux only, in v1.0.** Ubuntu 24.04+ / kernel 6.8+ is the support target;
-  the implementation must not depend on distribution-specific patches. Windows is
-  represented by abstractions only and must not appear as build targets.
+- **SS-14 Platform support.** Ubuntu 24.04+ / kernel 6.8+ is the support target;
+  the implementation must not depend on distribution-specific patches. A Windows
+  backend exists — snapshot via the IP Helper API (windows-v1) and an elevated
+  ETW stream (windows-v2); Linux remains the primary target.
   "Build once, run on any kernel that exposes BTF": the delivered artefact is not
   compiled against the target kernel. Kernels without `/sys/kernel/btf/vmlinux` are
   outside the support range and are reported as `BtfNotAvailable` — there is no
@@ -168,8 +169,8 @@ Each requirement must be covered by at least one capability spec. `openspec` cha
 - Exact equality between a snapshot's process start time and a stream event's. The
   snapshot source has tick granularity; the two are normalised to a common quantum
   by design (see `docs/adr/0003-clock-model.md`).
-- Any Windows behaviour. The abstraction exists so a backend can be added; nothing
-  is claimed about it.
+- Exact Windows/Linux stream parity — the Windows stream has no attempt phase
+  (windows-v2 design.md Decision 2, Variant A).
 
 ## 7. Privilege model
 
