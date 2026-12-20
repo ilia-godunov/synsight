@@ -344,6 +344,16 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   Variant B (hybrid with Microsoft-Windows-TCPIP for true SYN_SENT + failed
   attempts). Variant A chosen by owner 2026-12-21 — 4.3 stays open pending the
   Variant-A implementer run + re-verify on the corrected binary.
+  — Evidence (Variant-A re-verify, 2026-12-21, owner-confirmed, corrected
+  binary): `monitor --json` (20 s) → 50 events: TcpEstablished 15, TcpClose
+  35, zero Attempt/SynSent. Opcode 12 now projects Established — the
+  falsified attempt tier is gone live, matching design.md Decision 2.
+  Second run (30 s, VPN off): 241 events — TcpEstablished 80, TcpClose 59,
+  UdpFlowAnnounced 102; families Ipv4 239 / Ipv6 2 (both link-local
+  mDNSResponder, fe80:: — IPv6 decode correct, and zero v4-mapped-v6,
+  confirming the dual-stack no-double-report invariant on the stream). No
+  external IPv6 established (no global IPv6 route on the link) — environmental,
+  not a decode defect.
 - [ ] 4.4 Residual checks: observe the remaining unverified surfaces — the
   Kernel-Process template semantics (Pointer width, variable-length SID/
   string fields) — plus the IPv6 (dual-stack live run) and the
@@ -355,6 +365,16 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   consumes all 87 silently (opcode_for_event_id → nullopt for 16, no record).
   Frequency/trigger is NOT "once, unmeasured": it is common on loopback
   churn (esrv_svc). Reconnect row needs the architect's correction too.
+  — Evidence (socket-outlives-process + IPv6, 2026-12-21, owner-confirmed,
+  corrected binary): (a) IPv6 — see 4.3's re-verify note (2 link-local fe80::
+  mDNS events, IPv6 decode correct, zero v4-mapped-v6). (b)
+  socket-outlives-process — curl.exe (pid 23652) started at t=0, killed at
+  t=8 s during a 30 s monitor; its connection established before the session
+  reached steady capture (no TcpEstablished for it — the Decision 2
+  "established-before-session" case), yet its TcpClose WAS delivered after the
+  kill, attributed to curl.exe with completeness Complete (0) — the close is
+  never dropped and the owning identity was recovered from the process-cache
+  seed, matching Decision 4's socket-outlives-process fallback.
 
 ## 5. Release
 
