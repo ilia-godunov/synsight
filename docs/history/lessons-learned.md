@@ -365,3 +365,43 @@ record process findings like this in this file rather than leaving them in
 chat. Status: **resolved** — the `gh run watch` receipt path was approved and
 the rule is in the delegation skill; this entry is the first written under
 the standing instruction.
+
+### 2026-12-21 — windows-v2 archive gate: six findings, none blocking
+
+The slice-4 reviewer gate (read-only, pro lane, before archive) found no red
+test and no spec-implementation mismatch — gate pass. Six documentation /
+coverage-level findings, dispositioned:
+
+1. **Decision 6 containment measurement was never done** (`tasks.md` 4.3
+   text requires "measure the tombstone W skew and the QPC containment
+   delta", and `etw_process_cache.cpp:14-16` falsely claimed W was "replaced
+   by the measured containment skew at slice 4"). Disposition: **resolved by
+   measurement** — live-bridge run on Win10 22H2 (200 short-lived `curl.exe`,
+   400/400 events attributed `completeness: 0`, zero unattributed) met
+   Decision 6's gate (≥ 99.5% containment-join, zero false attribution) at
+   100%; W = 15 s retained, `design.md` Decision 6 corrected by an architect
+   run (no point-skew instrumented — no requirement depends on it), the false
+   `.cpp` comment fixed, and the evidence recorded in `tasks.md` 4.3.
+2. **Phantom design.md cross-refs** in new windows-v2 code ("Decision 12" ×3,
+   unqualified "Decision 7" ×1, "Decision 6/7" ×1 — windows-v2's design.md has
+   six decisions). Disposition: **fixed** (implementer run) — comments
+   corrected; the `src/core/`/`src/linux/` "Decision 12"/"Decision 7" refs
+   point at the archived poc-v1 design.md (which genuinely has those
+   decisions) and were left alone.
+3. **SPEC.md staleness** — SS-14 "Linux only… Windows represented by
+   abstractions only" and the "Any Windows behaviour" non-goal contradicted
+   the shipped Windows stream. Disposition: **fixed** (orchestrator) — SS-14
+   rewritten to name the Windows backend, non-goal narrowed to "no
+   Windows/Linux stream parity (no attempt phase, windows-v2 Decision 2)".
+4. **Stale CI/CMake comments** — `ci.yml` release step still said "v0.2.0",
+   CMakeLists "DEVIATION from task-3.4" no longer a deviation. Disposition:
+   **fixed** (implementer run) — comments corrected.
+5. **"Refused without starting a session" vs the mechanism** (StartTrace runs
+   first, then EnableTraceEx2 fails and the hollow-session guard stops it).
+   Disposition: **accepted** — design.md Decision 5 explicitly defines this
+   interpretation ("no hollow session left running"); live evidence confirms
+   the observable contract (exit 3, stderr diagnostic, no session residue).
+6. **Parser truncation drops are uncounted** while design.md calls them "the
+   same documented drop". Disposition: **accepted/deferred** — the kernel
+   supplies `UserDataLength`, making the drop effectively unreachable; no
+   counter added, recorded here.
