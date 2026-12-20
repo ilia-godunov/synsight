@@ -302,7 +302,7 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   files exist, no claim contradicts the cli delta spec or design.md
   Decision 5; verify.sh green proves the tree with the doc edits builds and
   tests unchanged.
-- [ ] 4.3 Live verification on the owner's Windows machines (human bridge):
+- [x] 4.3 Live verification on the owner's Windows machines (human bridge):
   elevated monitor produces TCP established/close + UDP flow events on
   real traffic (Variant A: no attempt phase — see Decision 2); unelevated
   monitor exits 3; `(PID, CreateTime)` identity
