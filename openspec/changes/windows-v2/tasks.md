@@ -354,7 +354,7 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   confirming the dual-stack no-double-report invariant on the stream). No
   external IPv6 established (no global IPv6 route on the link) — environmental,
   not a decode defect.
-- [ ] 4.4 Residual checks: observe the remaining unverified surfaces — the
+- [x] 4.4 Residual checks: observe the remaining unverified surfaces — the
   Kernel-Process template semantics (Pointer width, variable-length SID/
   string fields) — plus the IPv6 (dual-stack live run) and the
   socket-outlives-process edge (kill a process mid-connection, observe the
@@ -375,6 +375,24 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   kill, attributed to curl.exe with completeness Complete (0) — the close is
   never dropped and the owning identity was recovered from the process-cache
   seed, matching Decision 4's socket-outlives-process fallback.
+  — Evidence (Kernel-Process semantics, 2026-12-21, owner-confirmed, raw
+  `logman` capture + `tracerpt`): provider attached (GUID 22FB2CD6, all
+  keywords, 11 buffers, 0 lost — not a hollow session). Host emits the latest
+  versions: ProcessStart Id=1 **Ver=3** (15 fields), ProcessStop Id=2 **Ver=2**
+  (16 fields). Live facts confirm the committed TDH dump (1.3's ground truth):
+  (a) **ImageName string type per event** — Start carries the full
+  `\Device\HarddiskVolume3\...\notepad.exe` (UnicodeString, InType=1); Stop
+  carries the short EPROCESS-truncated `notepad.exe` (AnsiString, InType=2);
+  (b) **MandatoryLabel variable-length SID** (InType=19) — observed values
+  S-1-16-8192 (Medium), S-1-16-12288 (High, elevated), S-1-16-16384 (System),
+  correctly walked before ImageName; (c) **CreateTime** as 8-byte FILETIME
+  (InType=17), PSN monotonic (126991→126996). **Pointer-width: the consumed
+  templates (Start Ver3 / Stop Ver2) contain ZERO InType=16 fields** — the
+  pointer-width (stack/image-base) fields live only in non-consumed
+  Kernel-Process detail events, so the residual resolves to "not in the
+  consumed set; the decoder's pointer handling is unit-tested on fixtures but
+  has no live pointer field to exercise". notepad.exe (pid 5156) Start+Stop
+  captured, ExitCode 0xFFFFFFFF = the forced kill.
 
 ## 5. Release
 
