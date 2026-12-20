@@ -18,8 +18,9 @@ throughout and not re-argued here):
 
 - The seam (`src/core/platform_backend.hpp`) is the only entry point: the
   Windows stream produces the **same** `BackendRecord` values the Linux backend
-  produces (`TcpTransition{Attempt,Established,Close}` | `UdpDatagram`), so the
-  core is untouched by construction (ADR-0007).
+  produces (`TcpTransition{Attempt,Established,Close}` | `UdpDatagram`) — on
+  Windows a strict subset: `Attempt` is never projected (Decision 2's Variant A
+  limitations) — so the core is untouched by construction (ADR-0007).
 - One clock domain in events, suspend-survival, wall time derived from an
   anchor and never stored, `CLOCK_REALTIME` never reaching `NetworkEvent`
   (ADR-0003). On Windows the stored monotonic base is `QueryInterruptTime` —
@@ -48,7 +49,10 @@ throughout and not re-argued here):
 The spike's five corrections to the reference doc (findings.md) are adopted
 as facts: the events are `KERNEL_NETWORK_TASK_TCPIP` / `KERNEL_NETWORK_TASK_UDPIP`
 (data-plane, per-segment — the distinction is the `Opcode` field, not the task
-name); failed attempts ARE visible in `Kernel-Network`; `Disconnect issued`
+name); failed attempts ARE visible in `Kernel-Network` (the failure
+event, opcode 17, fires — but its template carries only
+`Proto(UInt16), FailureCode(UInt16)`, so it is not attributable; Decision 2's
+Variant A limitations record the consequence); `Disconnect issued`
 carries a non-zero PID for the normal case; `ProcessSequenceNumber` is present
 on both `ProcessStart` and `ProcessStop` on Win10 22H2 — the runtime TDH dump
 shows presence is version-dependent, and this platform emits the PSN-bearing
@@ -86,8 +90,11 @@ Non-goals:
   change-internal decision and lives here (the proposal's "ADR-0021 if it
   warrants" branch is not taken — nothing new is cross-cutting).
 - No self-elevation, no client+service split, no kernel driver, no
-  `Microsoft-Windows-TCPIP` provider (the spike showed `Kernel-Network` alone
-  carries the full lifecycle including failed attempts — proposal Decision 1).
+  `Microsoft-Windows-TCPIP` provider — Variant A keeps `Kernel-Network` alone
+  (proposal Decision 1), and Decision 2's limitations record what that costs
+  (no SYN_SENT phase, failed attempts not attributable); the
+  `Microsoft-Windows-TCPIP` hybrid (Variant B) that would recover both is
+  deferred by the owner.
 - No Win7/WinXP surfaces (ADR-0018); no changes to the snapshot path beyond
   sharing one pure function (Decision 5).
 
@@ -215,60 +222,92 @@ monotonicity guaranteed by the clamp. Event ordering across CPU buffers is
 arrival order — the same class as the Linux perf-buffer consumer; the core
 tracker remains the ordering/dedup authority, as on Linux.
 
-### 2. Direction determination: attempt-annotated outbound
+### 2. Direction determination: established-outbound (Variant A)
 
-`tcp-events` requires "only outbound observed". Of the
-`KERNEL_NETWORK_TASK_TCPIP` opcodes the spike verified, `Connection attempted`
-(SYN_SENT) is outbound by definition; `Connection accepted` fires for both
-inbound (a listener completing a handshake) and outbound (the client's
-handshake completing). The spike verified the payload carries `PID`, `saddr`,
-`daddr` and the opcode — and that `connid` was **0 in every captured event**.
+`tcp-events` requires "only outbound observed". The mechanism this section
+previously recorded — attempt-annotated outbound, where a `Connection
+accepted` (15) was outbound iff a prior `Connection attempted` (12) with the
+same tuple was on record — is falsified. The live `logman` capture of
+`Microsoft-Windows-Kernel-Network` (Win10 22H2, 2 656 events of real
+traffic) plus the independent expert review established the corrected
+semantics, which the owner accepted as **Variant A**:
+
+- **Opcode 12 (`Connection attempted`, EventId 12 IPv4 / 28 IPv6) is the
+  client-side ESTABLISHED signal, not SYN_SENT.** It fires **after** the
+  3-way handshake completes: its TDH template carries `sndwinscale`, which
+  the client cannot know before receiving SYN-ACK, and a connect that fails
+  (timeout/RST) emits no opcode 12 at all. It is the first observable
+  outbound lifecycle event.
+- **Opcode 15 (`Connection accepted`, EventId 15/31) fires only on the
+  accepting side.** All 91 "accepted" events in the capture were loopback
+  (127.0.0.1↔127.0.0.1); zero for external outbound connections despite 112
+  attempts and 607/732 data events. It is inbound-only, outside the outbound
+  scope.
+- **Opcode 16 (`Reconnect attempted`) is SYN retransmission** — emitted when
+  no SYN-ACK arrives within InitialRto — and common, not an edge: 87 events
+  in ~40 s of loopback churn in the capture, a series of 2–4 per failed
+  connect (the map note in Decision 3).
+- **The failure events (opcode 17 TCP / 49 UDP) carry only
+  `Proto(UInt16), FailureCode(UInt16)`** — no PID, no addresses — so a
+  failed attempt cannot be attributed to any connection.
+
+**The rule.** Direction is settled by definition, not by annotation. Opcode
+12 is outbound by construction (client-side handshake completion): it opens
+the lifecycle and projects `TcpTransition{Established}`. Opcode 15 is the
+accept side and is excluded — consumed with no record; a deliberate inbound
+path would be separate work, but the outbound state machine must not treat
+an accept as established. The data-path opcodes (10/11/14/18) and
+`Reconnect attempted` (16) are consumed with no transition; the failure
+events (17/49) are consumed with no record. The per-opcode dispositions are
+the map in Decision 3. There is no attempt-before-establish in this
+provider, so the attempt-annotation logic is gone entirely.
 
 **Options weighed.**
 
-- **(a) Attempt-annotated: an accept is outbound iff a prior
-  `Connection attempted` with the same four-tuple and payload PID is recorded
-  in the state machine's table.** Deterministic,
-  uses only spike-verified payload facts, and matches the Linux semantics:
-  the Linux backend reports only transitions it observes from the attempt
-  onward (the BPF state-change hook), so an established connection whose
-  attempt predates the session is not reported there either. An
-  un-attempted accept is dropped.
-- **(b) No direction filter (report every accept)** — emits inbound
+- **(a) Variant A — `Kernel-Network` only (chosen).** The rule above, from
+  the one provider already enabled: no filtering changes, no new provider.
+  Its cost is the limitations subsection below.
+- **(b) Variant B — hybrid with `Microsoft-Windows-TCPIP` under
+  `EVENT_FILTER_TYPE_EVENT_ID`.** Would recover a true SYN_SENT phase and
+  failed attempts, at the cost of a second provider and event-id filtering.
+  **Deferred by the owner** (the limitations subsection states what it
+  would buy).
+- **(c) No direction filter (report every accept)** — emits inbound
   connections, a direct violation of the scenario. Rejected.
-- **(c) Port/endpoint heuristics** (ephemeral ranges, listener-port
+- **(d) Port/endpoint heuristics** (ephemeral ranges, listener-port
   knowledge) — unverified on the spike's captures, fragile against
-  multi-homed hosts and non-default ranges. Rejected on principle: this
-  design consumes only spike-verified payload facts.
-- **(d) `connid` as the discriminator** — refuted by evidence (`connid == 0`
-  in every event). Excluded from any role, including the state-machine key
-  (Decision 4).
+  multi-homed hosts and non-default ranges. Rejected on principle:
+  direction comes from opcode semantics, not inference.
+- **(e) `connid` as the discriminator** — refuted by evidence (`connid == 0`
+  in every captured event). Excluded from any role, including the
+  state-machine key (Decision 3).
 
-**Chosen: (a).** The rule, stated precisely: an accept is outbound iff the
-attempt table holds an entry with the same key `(local addr, local port,
-remote addr, remote port, PID)` whose most recent `Attempt` precedes it and
-whose lifecycle is still open. The rule names no `Reconnect attempted`
-opcode: the captures that stressed reconnect (the RST+reconnect cycles)
-showed a reconnect re-emits `Connection attempted` (12), and a
-`Reconnect attempted` (16) was observed exactly once — the raw-hex capture
-(`reference/raw-hex-fixtures.txt`, Id=16, a reconnect on real outbound HTTPS
-traffic, not on the capture's loopback connection). The rule itself is
-unchanged — only the "never observed" fact is corrected (Decision 3 keeps
-the opcode outside the map). Inbound connections therefore produce no
-record at all: their accepts find no attempt and are dropped, which is the
-spec's own outcome ("outside the scope … not reported as an outbound
-event").
+**The failure mode is deliberately conservative — and now purely
+under-reporting.** A connection whose 12 precedes the session, or was lost
+in an ETW buffer overflow, is never opened: its later `Disconnect issued`
+(13) falls back to 4-tuple correlation (Decision 4's
+socket-outlives-process path) or the un-attributed mark. Reporting an
+inbound connection as outbound is impossible by construction — only opcode
+12 opens an entry, and 12 is the client-side completion signal. On
+`EventsLost` the connection table is flushed (Decision 3), since a lost
+12/13 makes the per-entry flag state unreliable.
 
-**The failure mode is deliberately conservative.** An outbound accept whose
-attempt predates the session, or was lost in an ETW buffer overflow, is
-classified inbound and dropped. Dropping is the correct side of the
-asymmetry: reporting an inbound connection as outbound violates the spec,
-while an under-reported outbound accept is a scope consequence shared with
-the Linux backend (a connection that established before the session has no
-observed attempt, and `tcp-events` requires the attempt to precede the
-establishment anyway). On `EventsLost` the attempt table is flushed, because
-a lost attempt makes annotation unreliable in exactly this direction
-(Decision 4).
+**Variant A — limitations (owner-accepted).**
+
+- **No `SYN_SENT` phase.** The provider's first outbound event is the
+  post-handshake established signal (12); a connection is observable only
+  once its handshake completes.
+- **Failed connection attempts are not visible/attributable.** 17 carries
+  no PID/4-tuple and 12 does not fire on failure, so failed outbound
+  attempts cannot be reported — unlike Linux eBPF `inet_sock_set_state`,
+  which sees SYN_SENT and failures.
+- **Partial Linux symmetry.** Windows reports Established→Close only; no
+  attempt phase. The core's `TcpTransition{Attempt}` value is never
+  projected by the Windows stream.
+- **Inherent to Variant A** (staying on Microsoft-Windows-Kernel-Network
+  only); Variant B (hybrid with `Microsoft-Windows-TCPIP` under
+  `EVENT_FILTER_TYPE_EVENT_ID`) would recover SYN_SENT + failed attempts
+  and is deferred by the owner.
 
 ### 3. Payload decoding (TDH-schema-compiled plans) and the connection state machine
 
@@ -337,38 +376,37 @@ schema) declares `KERNEL_NETWORK_TASK_TCPIP` as task 10 and
 `KERNEL_NETWORK_TASK_UDPIP` as task 11 and the opcode tables below; the
 slice-4 live capture corroborates the subset it observed and falsified the
 **code's** constants — the transport's placeholder task constants (1000/1001)
-and the decoder's opcode map (10–15, UDP 10/11), both corrected by the
+and the decoder's opcode map (10–15, UDP 10/11 — the falsified code's
+map; the corrected map is the table below), both corrected by the
 implementer's rewrite. The TCP rows below are task 10 and the UDP rows task
-11; the map covers every opcode the manifest declares for the two tasks.
+11; the map covers every opcode the manifest declares for the two tasks, and
+the TCP rows carry Decision 2's Variant A semantics — 12 is the
+post-handshake established signal and the lifecycle opener, 15 is
+accept-side only, 16 is SYN retransmission.
 
 | Opcode | Record | Notes |
 | --- | --- | --- |
-| `Connection attempted` (12) | `TcpTransition{Attempt}` | Every occurrence — a failed attempt is reported as the attempt and nothing more (`tcp-events` "Failed attempt": no establishment follows). Projected `TcpState::SynSent`. |
-| `Connection accepted` (15) | `TcpTransition{Established}` | Only when attempt-annotated (Decision 2) and not yet reported in the current lifecycle. Projected `Established`. |
-| `Disconnect issued` (13) | `TcpTransition{Close}` | Always reported, even after a prior close (no dedup flag). Projected `Closed`. |
+| `Connection attempted` (12) | `TcpTransition{Established}` | The client-side established signal, emitted after the 3-way handshake completes — the first observable outbound lifecycle event; a failed connect emits none (Decision 2, Variant A). Opens the lifecycle. Projected `Established`. |
+| `Connection accepted` (15) | — | Accept-side only (inbound); outside the outbound scope. Consumed with no record — never treated as established for outbound (Decision 2). |
+| `Disconnect issued` (13) | `TcpTransition{Close}` | Always reported, even after a prior close (no dedup flag). Correlated by 4-tuple when the payload PID is 0/4 (Decision 4's fallback). Projected `Closed`. |
 | `Data sent` (10) / `Data received` (11) / `Data retransmitted` (14) / `Protocol copied data on behalf of user` (18) | — | Consumed; no lifecycle transition. `Data retransmitted` and `Protocol copied data on behalf of user` are data-path events, classified consumed on the same basis as `Data sent`/`Data received`. |
-| `TCP connection attempt failed` (17) | — | Consumed; no transition. Its distinct template carries only `Proto(UInt16), FailureCode(UInt16)` — no PID, no addresses — so it can neither enter nor annotate the attempt table; the user-visible failure signal is the attempt (12) with no establishment following. |
+| `Reconnect attempted` (16) | — | SYN retransmission when no SYN-ACK arrives within InitialRto — common (87 events in ~40 s of loopback churn in the live capture; a failed connect emits a series of 2–4). Not a lifecycle opcode: consumed with no record; opcode 12 re-opens the lifecycle once a retried handshake completes. |
+| `TCP connection attempt failed` (17) | — | Consumed; no transition. Its distinct template carries only `Proto(UInt16), FailureCode(UInt16)` — no PID, no addresses — so a failed outbound attempt is not attributable and cannot be reported (Decision 2, Variant A limitations). |
 | UDP `Data sent over UDP` (42) | `UdpDatagram` | One record per event; the core aggregates flows (udp-flows). Projected `TcpState::Unknown` (the Linux projection). |
 | UDP `Data received over UDP` (43) | — | Consumed; `udp-flows` is outbound-only and the Linux backend emits only the send path. |
 | UDP `UDP connection attempt failed` (49) | — | Consumed; no transition. The same `Proto, FailureCode` template as TCP 17 — no PID, no addresses. |
 
-**`Reconnect attempted` (16) — manifest-declared, observed once,
-deliberately outside the map.** The manifest declares opcode 16
-(`Reconnectattempted.`, base payload shape), and it has now been observed
-being emitted exactly once: the raw-hex capture
-(`reference/raw-hex-fixtures.txt`, Id=16 — a reconnect on real outbound
-HTTPS traffic, not on the capture's loopback connection). In every capture
-that stressed reconnect — normal HTTPS, explicit connect+close,
-RST+reconnect cycles, UDP — a reconnect re-emits `Connection attempted`
-(12) instead. The state
-machine does not depend on it: a fresh attempt already resets
-`established_reported = false` (below), so the lifecycle reset needs no
-Reconnect opcode. Nothing consumes it; it stays unverified surface
-(Decision 6) — a manifest-pinned value observed exactly once, still not an
-assumed opcode. EventIds 16/32 therefore classify to no opcode (consumed
-with no record), the state machine has no `ReconnectAttempted` branch —
-any emission is consumed by the `Unknown` case — and no test asserts
-opcode-16 semantics.
+**`Reconnect attempted` (16) — in the map as consumed, not a lifecycle
+opcode.** The earlier "observed exactly once, deliberately outside the map"
+framing is falsified by the live capture: 16 is SYN retransmission, emitted
+when no SYN-ACK arrives within InitialRto — common, not an edge (87 events
+in ~40 s of loopback churn; a failed connect emits a series of 2–4). In
+every capture that stressed reconnect the retry chain is these 16s; when a
+retried handshake finally completes, `Connection attempted` (12) fires and
+re-opens the lifecycle — so the state machine needs no
+`ReconnectAttempted` branch: EventIds 16/32 classify consumed with no
+record, and no test asserts lifecycle semantics for opcode 16 (its
+consumption classification is the map row).
 
 The fixed `TcpState` projections are a documented fidelity note: the Linux
 close carries the state the kernel entered (`FIN_WAIT1` etc.); ETW's opcode
@@ -379,49 +417,52 @@ purpose (snapshot/stream comparability of identities) is unaffected.
 port, PID)`, with the address family implicit in the addresses (a
 v4-mapped-v6 address is its own key — Decision 6). `connid` is deliberately
 absent (spike: 0 in every event). Direction is not an explicit key
-component: every entry is outbound by construction, because only attempted
-connections enter the table. The payload's `PID` is authoritative for the
+component: every entry is outbound by construction, because only
+connections that completed the client-side handshake (opcode 12) enter the
+table. The payload's `PID` is authoritative for the
 key — the spike refuted the reference doc's "PID=0 on close" hypothesis for
 the normal case, and `EVENT_HEADER.ProcessId` is never consulted (the spike
 declared it moot for the same reason).
 
 **Dedup and always-close.** Each entry carries one flag, `established_reported`.
 
-- An `Attempt` sets `established_reported = false`: a fresh lifecycle begins.
-  Initial attempt and retry alike — the reset does not run through a
-  `Reconnect attempted` opcode (a retry is a fresh `Connection attempted`
-  (12), see the map note above; `Reconnect attempted` (16) was observed
-  exactly once, in the raw-hex capture, and is still not consumed).
-- An accept reports `Established` only when the flag is false, then sets it.
-  A second accept with no intervening attempt — the spec's "repeated
-  establishment" — is swallowed.
-- A `Disconnect` reports `Close` unconditionally: the spec's "close is
+- An `Established` (12) reports `TcpTransition{Established}` when the flag
+  is false, then sets it: the event itself opens the lifecycle — it is the
+  first observable outbound event, so there is no attempt-before-establish
+  to wait for (Variant A, Decision 2). A second 12 with no intervening
+  close — the spec's "repeated establishment" — is swallowed.
+- A `Disconnect` (13) reports `Close` unconditionally: the spec's "close is
   always reported, even after a prior close" is held by having **no**
-  close-dedup flag. A close does not evict the entry, so a later duplicate
-  close on the same tuple still finds it.
+  close-dedup flag — and resets `established_reported = false`, so a later
+  12 on the same tuple (a fresh connection after the old one closed)
+  re-reports `Established`. A close does not evict the entry, so a later
+  duplicate close on the same tuple still finds it.
 
 **Bounded state and eviction.** The table is capacity-bound (16 384
 entries — ~1–2 MB; orders of magnitude beyond realistic concurrent outbound
 connection counts, and the spike's 500-curl load is trivial against it).
 Eviction order under pressure: (1) closed entries — oldest first; (2)
-never-established (failed-attempt) entries — safe to evict because a late
-accept always has a recent attempt: a retry after RST or failure re-emits
-`Connection attempted` (12), which opens a fresh lifecycle before the accept
-(`Reconnect attempted` (16) was observed exactly once, in the raw-hex
-capture, and is not consumed — the map above);
-(3) oldest active entries, last. The always-close guarantee holds for every
-connection the table holds; eviction of a closed entry under pathological
-pressure can drop a later duplicate close, and that trade-off is recorded in
-Risks — bounded memory is a hard requirement, the guarantee is bounded by
-the capacity, and the capacity makes the loss pathological.
+oldest active entries, last. There is no never-established tier: a failed
+connect emits no opcode 12, so it never creates an entry. Evicting an
+active entry costs a later close its 5-tuple match — the close falls back
+to the 4-tuple correlation or the un-attributed mark (Decision 4),
+under-reporting never fabrication. The always-close guarantee holds for
+every connection the table holds; eviction of a closed entry under
+pathological pressure can drop a later duplicate close, and that trade-off
+is recorded in Risks — bounded memory is a hard requirement, the guarantee
+is bounded by the capacity, and the capacity makes the loss pathological.
 
-**`EventsLost`.** A session loss makes the attempt table unreliable (a
-missed attempt misclassifies its accept as inbound — the over-drop side,
-never the violation side). On a non-zero loss: accumulate the delta into the
-backend's dropped counter (`dropped_os_buffer()`, SS-9 — one trace record per
-non-zero delta, the Linux `PERF_RECORD_LOST` shape) and **flush the attempt
-table**: accepts after a loss must be re-annotated by post-loss attempts.
-Tracked attribution is never fabricated (Decision 5).
+**`EventsLost`.** A session loss makes the connection table's per-entry
+flag state unreliable: a lost `Disconnect issued` leaves
+`established_reported` set, so a later re-establish on the tuple would be
+swallowed — the under-report side; a lost 12 simply under-reports that
+connection's established, and a lost close falls back to 4-tuple
+correlation or the un-attributed mark (Decision 4). On a non-zero loss:
+accumulate the delta into the backend's dropped counter
+(`dropped_os_buffer()`, SS-9 — one trace record per non-zero delta, the
+Linux `PERF_RECORD_LOST` shape) and **flush the connection table**:
+post-loss lifecycle signals (12/13) rebuild entries from the events that
+follow. Tracked attribution is never fabricated (Decision 5).
 
 ### 4. The process cache and attribution
 
@@ -544,9 +585,10 @@ active tombstone — the case where the reference doc predicted PID 0/system):
 - **Tuple-correlation first.** The state machine's table is keyed by the
   five-tuple (Decision 3); the fallback lookup matches the endpoints only,
   ignoring the PID — a four-tuple lookup — and attributes the close with the
-  attempt-time attribution stored on the entry it finds. Never dropped. The
+  attribution stored on the entry it finds (the established-time
+  attribution, Decision 3). Never dropped. The
   key split's consequence: a close whose payload PID is 0 does not mark the
-  matching attempt entry (keyed with a non-zero PID) closed.
+  matching 5-tuple entry (keyed with a non-zero PID) closed.
 - **Mark-un-attributed second.** If the tuple is untracked too, the close is
   emitted with pid 0 and `Completeness::ProcessExited` — the same mark the
   snapshot uses for its pid-0 rows (windows-v1 Decision 2) — never dropped.
@@ -555,7 +597,7 @@ active tombstone — the case where the reference doc predicted PID 0/system):
   mark makes the uncertainty visible instead of silent.
 
 **Loss.** `EventsLost` (i) accumulates into `dropped_os_buffer()`; (ii)
-flushes the attempt table (Decision 3); (iii) never fabricates: an
+flushes the connection table (Decision 3); (iii) never fabricates: an
 unresolvable event carries the un-attributed mark, never a guessed process —
 the reference doc's "explicit degradation flag, never a silent substitution"
 (§3.4), surfaced through the existing SS-9 counter.
@@ -609,8 +651,7 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   (Decision 4's tombstone): `W = max(measured skew, stamp fuzz)` capped at
   the spike's 15 s window, replacing the provisional value.
 - **Unpinned payload layouts — replaced by the plan architecture; the
-  unverified surface shrinks to Reconnect emission and the Kernel-Process
-  templates.** Under Decision 3's TDH-compiled plans no payload layout is
+  unverified surface shrinks to the Kernel-Process templates.** Under Decision 3's TDH-compiled plans no payload layout is
   hand-pinned at all: the schema source is TDH at runtime, and the committed
   reference manifest (`reference/kernel-network-manifest.xml`) is the ground
   truth this document reasons from. The slice-4 capture's role changes with
@@ -626,21 +667,23 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   `IpAddress` (v4 in `bytes[0..3]`, v6 in all 16, v4-mapped-v6 kept
   canonical `::ffff:a.b.c.d` — the `connection.hpp` convention the
   windows-v1 IP Helper parsers already implement), the state-machine key
-  includes the family, and the direction rule is family-independent. What
-  remains unverified on this platform: (i) how often `Reconnect attempted`
-  (manifest 16) is emitted — the raw-hex capture observed it exactly once
-  (Id=16, on real outbound HTTPS traffic), the only observation across all
-  captures; its emission frequency and trigger are unmeasured and it stays
-  unconsumed — and (ii) the Kernel-Process templates' **runtime**
-  behaviour: the layouts themselves
+  includes the family, and the direction rule is family-independent.
+  `Reconnect attempted` (manifest 16) is no longer unverified surface: the
+  live `logman` capture and the expert review established its trigger and
+  frequency — SYN retransmission when no SYN-ACK arrives within InitialRto,
+  87 events in ~40 s of loopback churn, a series of 2–4 per failed connect
+  — and its disposition is consumed with no record (Decision 3's map; when
+  a retried handshake completes, opcode 12 re-opens the lifecycle). What
+  remains unverified on this platform: the Kernel-Process templates'
+  **runtime** behaviour: the layouts themselves
   are now pinned by the committed runtime TDH dump
   (`reference/kernel-network-process-tdh-schema.txt` — Decision 4 records the
   Start/Stop per-version field sets), so the residual is which
   `(EventId, Version)` pairs a host actually emits (PSN presence in practice
   — 22H2 emits the PSN-bearing Start Ver 3 / Stop Ver 2) and what the parser
   reads from the `Pointer`/variable-length fields; the live verification
-  measures those. Both stay live-bridge items (4.3/4.4), not design
-  blockers.
+  measures those. That stays a live-bridge item (4.4), not a design
+  blocker.
 - **Tombstone sizing — measured, not assumed** (above).
 - **`Performance Log Users` and Windows 11 — carried as residuals.** Untested
   in the spike; the verified floor is Administrator on Win10 22H2. The
@@ -660,11 +703,15 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   non-decreasing clamp (Decision 1). The clamp guarantees the stream never
   runs backwards; post-resume events before the first re-anchor are the
   residual inaccuracy window (ms-scale with the notification).
-- **[Risk] Attempt-annotation over-drops** outbound accepts whose attempt
-  predates the session or was lost.
-  → Accepted consequence of "only outbound" (Decision 2); the `EventsLost`
-  flush keeps the over-drop from ever becoming an under-classification in
-  the violating direction.
+- **[Risk] No attempt phase — Established→Close only.** A connection whose
+  12 predates the session or is lost to a buffer overflow is never opened;
+  its later close falls back to the 4-tuple correlation or the un-attributed
+  mark (Decision 4). Failed attempts are never attributable (17 carries no
+  PID/4-tuple; 12 does not fire on failure) and so are never reported.
+  → Accepted consequence of Variant A (Decision 2, limitations): the loss is
+  purely under-reporting — reporting inbound as outbound is impossible by
+  construction — and the `EventsLost` flush of the connection table keeps
+  it there.
 - **[Risk] `W` too small** loses joins for short-lived processes; **too
   large** holds stale entries (and PID-reuse candidates) longer.
   → `W` is measured, not assumed (Decisions 4, 6), and the tombstone reaps on
@@ -738,8 +785,9 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   order (`PID@0, size@4`) and the EventId/family sets (TCPv4 10–18, TCPv6
   26–32 and 34, UDPv4 42/43/49, UDPv6 58/59) are manifest-pinned from the
   committed reference manifest, with `TdhGetManifestEventInformation` /
-  `TdhGetEventInformation` as the runtime source. The remaining live-bridge
-  items: `Reconnect attempted` (16) emission (observed exactly once, in the
-  raw-hex capture; frequency and trigger unmeasured) and the
-  Kernel-Process emitted-version behaviour plus the pointer/variable-length
-  field values (the layouts themselves are dump-pinned — Decisions 4 and 6).
+  `TdhGetEventInformation` as the runtime source. `Reconnect attempted`
+  (16) emission is settled by the live `logman` capture and the expert
+  review (SYN retransmission under InitialRto; common — Decision 3's map).
+  The remaining live-bridge item: the Kernel-Process emitted-version
+  behaviour plus the pointer/variable-length field values (the layouts
+  themselves are dump-pinned — Decisions 4 and 6).
