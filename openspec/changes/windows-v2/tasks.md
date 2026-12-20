@@ -37,7 +37,7 @@ table dies with the archive (the poc-v1/windows-v1 rule).
 
 ## 1. ETW payload decoders + clock conversion (`src/windows10/`, `tests/unit/`)
 
-- [x] 1.1 Pure payload decoders for `KERNEL_NETWORK_TASK_TCPIP` /
+- [ ] 1.1 Pure payload decoders for `KERNEL_NETWORK_TASK_TCPIP` /
   `KERNEL_NETWORK_TASK_UDPIP` (design.md Decision 3): opcode → transition kind,
   payload `PID`/`saddr`/`daddr`/`sport`/`dport` extraction, family projection.
   Platform-free, no Windows header. Verify: unit test on Linux against byte
@@ -47,6 +47,12 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   first tick): the hand-coded opcode numbers and fixed 28/52-byte layout were
   wrong against real data; re-ticked after the rewrite onto the
   TDH-schema-compiled plan architecture below.
+  RE-FALSIFIED BY VARIANT A (2026-12-21, owner decision): the re-tick's own
+  evidence below encodes the falsified opcode map (12=attempt, 15=accepted).
+  Variant A (design.md Decision 2) corrects it: 12/28 = client-side
+  Established (post-handshake), 15/31 = accept-side only (consumed, no
+  record), 16 = SYN-retransmit (consumed). Tick withdrawn — re-earn in the
+  Variant-A implementer run.
   — Evidence: `unit.test_etw_parse` green in verify.sh, rewritten against the
   pinned layout (design.md Decision 3, corrected 2026-12-17): fixture
   `EventLayoutPlan`s transcribed verbatim from the runtime TDH dump (all 22
@@ -106,11 +112,17 @@ table dies with the archive (the poc-v1/windows-v1 rule).
 
 ## 2. Connection state machine + process cache (`src/windows10/`, `tests/unit/`)
 
-- [x] 2.1 Connection state machine (design.md Decision 3/2): opcode → record,
-  attempt-annotated outbound, `established_reported` dedup, always-close,
+- [ ] 2.1 Connection state machine (design.md Decision 3/2): opcode → record,
+  established-outbound (Variant A), `established_reported` dedup, always-close,
   bounded 16 384-entry table with the eviction order. Verify: unit test on
-  Linux with injected records — full lifecycle, failed attempt, repeated
+  Linux with injected records — full lifecycle, repeated
   establish swallowed, duplicate close still reported, eviction order.
+  — FALSIFIED BY VARIANT A (2026-12-21): the re-tick's own evidence below
+  encodes the pre-Variant-A mechanism (12=Attempt/SynSent, 15=accept-annotated
+  Established). Variant A (design.md Decision 2) corrects it: 12/28 is
+  Established (opens the lifecycle), 15/31 accept-side only (no entry), failed
+  connects never create entries (no "attempt" tier). Tick withdrawn — re-earn
+  in the Variant-A implementer run; the evidence block below is superseded.
   — Re-earned 2026-12-18 (Finding B): the dead ReconnectAttempted branch and its test injections are removed; the rewritten test is green — evidence below.
   — Evidence: `unit.test_etw_state_machine` green in verify.sh: full lifecycle
   (Attempt/Established/Close in order, SynSent/Established/Closed
@@ -264,17 +276,58 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   Decision 5; verify.sh green proves the tree with the doc edits builds and
   tests unchanged.
 - [ ] 4.3 Live verification on the owner's Windows machines (human bridge):
-  elevated monitor produces TCP attempt/establish/close + UDP flow events on
-  real traffic; unelevated monitor exits 3; `(PID, CreateTime)` identity
+  elevated monitor produces TCP established/close + UDP flow events on
+  real traffic (Variant A: no attempt phase — see Decision 2); unelevated
+  monitor exits 3; `(PID, CreateTime)` identity
   matches the snapshot. Measure the tombstone `W` skew and the QPC containment
   delta (design.md Decision 6). Verify: owner-confirmed output.
+  — Evidence (unelevated half, 2026-12-18, owner-confirmed — Win10 22H2,
+  user Polzun): `check --json` →
+  `{"subsystem":"snapshot","supported":true}` and
+  `{"subsystem":"stream","supported":false,"reason":"InsufficientPrivileges"}`.
+  `snapshot --json` → full connection table (228 records: TCP v4/v6 + UDP
+  v4/v6), confirming the ADR-0020 fact that the table is returned at both
+  elevation levels; the unelevated difference is attribution only —
+  `exe_path`/`start_time_ns` populated only for same-session user processes
+  (chrome.exe, OneDrive.Sync.Service.exe, Happ.exe, esrv.exe), empty/zero for
+  protected or other-session PIDs (System PID 4, and e.g. 9596). `monitor
+  --json` → `EXIT=3` (InsufficientPrivileges), the required unelevated-refusal
+  signature. Elevated half pending.
+  — Evidence (elevated half, 2026-12-21, owner-confirmed — Win10 22H2,
+  user Polzun, raw `logman` capture + `tracerpt`, 2656 events): `check --json`
+  → stream supported:true. `monitor --json` (30 s, VPN off): 290 events —
+  TcpConnectAttempt 112, TcpClose 79, UdpFlowAnnounced 99, **Established 0**.
+  Raw `Kernel-Network` trace opcode counts: DataSent 607, DataReceived 732,
+  Attempt(12) 112, Disconnect(13) 230, Accepted(15) 91, Reconnect(16) 87,
+  TCPCopy(18) 710, UDP 42/43/59 = 10/45/30.
+  **FINDING (falsifies design.md Decision 2/3):** all 91 "Connection
+  accepted" events are loopback (127.0.0.1↔127.0.0.1; 84× esrv_svc pid
+  23320, 7× pid 24644); zero accepted for external outbound connections
+  despite 112 external attempts + 607/732 data events. Independent expert
+  review confirmed and SHARPENED this: (a) opcode 15 fires ONLY on the
+  accepting side, invisible to the outbound client; (b) opcode 12
+  "Connection attempted" is in fact the client-side ESTABLISHED signal —
+  it fires AFTER the 3-way handshake completes, not at SYN_SENT (its TDH
+  template carries sndwinscale, only known post-SYN-ACK; a failed connect
+  emits no 12). So the design's `12→Attempt(SynSent), 15→Established`
+  map is doubly wrong: 12 is already Established and 15 is inbound-only.
+  The whole "attempt-annotated outbound" mechanism (Decision 2) rests on a
+  false premise. Expert proposes Variant A (stay on Kernel-Network:
+  12/28→Established, 13/29→Close, 15/31 inbound-only, filter 10/11/18) vs
+  Variant B (hybrid with Microsoft-Windows-TCPIP for true SYN_SENT + failed
+  attempts). Variant A chosen by owner 2026-12-21 — 4.3 stays open pending the
+  Variant-A implementer run + re-verify on the corrected binary.
 - [ ] 4.4 Residual checks: observe the remaining unverified surfaces — the
-  `Reconnect attempted` (16) emission frequency/trigger (observed once, real
-  outbound HTTPS; unmeasured beyond that) and
-  the Kernel-Process template semantics (Pointer width, variable-length SID/
+  Kernel-Process template semantics (Pointer width, variable-length SID/
   string fields) — plus the IPv6 (dual-stack live run) and the
   socket-outlives-process edge (kill a process mid-connection, observe the
   close's attribution). Verify: owner-confirmed output.
+  — Evidence (2026-12-21, owner-confirmed, raw capture above): **Reconnect
+  attempted (16) observed 87× in one ~40 s capture** — falsifies the "observed
+  exactly once" claim in this task text and design.md. Current decoder
+  consumes all 87 silently (opcode_for_event_id → nullopt for 16, no record).
+  Frequency/trigger is NOT "once, unmeasured": it is common on loopback
+  churn (esrv_svc). Reconnect row needs the architect's correction too.
 
 ## 5. Release
 
