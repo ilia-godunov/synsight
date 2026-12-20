@@ -564,9 +564,11 @@ stream is idle (same domain). The tombstone exists for two reasons: per-CPU
 buffer flush skew (network events stamped before the stop arrive after it),
 and inter-provider stamp fuzz within the session — `W` absorbs both. `W` is
 provisionally **15 s in QPC ticks** (the conservative end of the spike's
-5–15 s window) and is replaced by the measured skew in the live verification
-(Decision 6). Reaping rides the 1 s housekeeping cadence (the Linux
-`reap_exec_cache` pattern).
+5–15 s window) and is retained: the Decision 6 live measurement confirmed its
+sufficiency (100% containment-join, zero false attribution), and no point-skew
+measurement is performed — it stays provisional because no finer value is
+measured, not because one is pending. Reaping rides the 1 s housekeeping
+cadence (the Linux `reap_exec_cache` pattern).
 
 **Attribution output.** `PID` → `ProcessInfo{instance{pid,
 quantise_creation_time(CreateTime)}, exe_path = ImageName, short_name =
@@ -643,13 +645,16 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   not expose `EVENT_HEADER.TimeStamp`; the native consumer reads it directly.
   The live verification re-runs the exp3 shape (a rapid short-lived-process
   corpus) with the native consumer and measures, per network event,
-  `NetEvent.QPC ∈ [Start.QPC, Stop.QPC]`, the maximum out-of-interval skew,
-  and `EventsLost == 0`. The gate restates the spike's placeholder Pass
-  criteria as the concrete acceptance threshold (proposal Open Questions):
-  ≥ 99.5% containment-join success with zero false attribution, and the
-  measured skew recorded in `tasks.md`. The measurement **sizes W**
-  (Decision 4's tombstone): `W = max(measured skew, stamp fuzz)` capped at
-  the spike's 15 s window, replacing the provisional value.
+  `NetEvent.QPC ∈ [Start.QPC, Stop.QPC]` and `EventsLost == 0`. The gate
+  restates the spike's placeholder Pass criteria as the concrete acceptance
+  threshold (proposal Open Questions): ≥ 99.5% containment-join success with
+  zero false attribution, with the containment-join result recorded in
+  `tasks.md`. The gate was met at 100% containment-join with zero false
+  attribution (200 short-lived processes, 400/400 events) at W = 15 s, the
+  conservative end of the spike's 5–15 s window — retained as Decision 4's
+  tombstone window. A point skew is not separately instrumented: no
+  requirement depends on it, and the containment measurement is the
+  sufficiency evidence.
 - **Unpinned payload layouts — replaced by the plan architecture; the
   unverified surface shrinks to the Kernel-Process templates.** Under Decision 3's TDH-compiled plans no payload layout is
   hand-pinned at all: the schema source is TDH at runtime, and the committed
@@ -684,7 +689,7 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   reads from the `Pointer`/variable-length fields; the live verification
   measures those. That stays a live-bridge item (4.4), not a design
   blocker.
-- **Tombstone sizing — measured, not assumed** (above).
+- **Tombstone sizing — retained at 15 s; sufficiency measured, not assumed** (above).
 - **`Performance Log Users` and Windows 11 — carried as residuals.** Untested
   in the spike; the verified floor is Administrator on Win10 22H2. The
   verdict says they do not block the GO; they stay recorded here so they are
@@ -714,8 +719,8 @@ the reference doc's "explicit degradation flag, never a silent substitution"
   it there.
 - **[Risk] `W` too small** loses joins for short-lived processes; **too
   large** holds stale entries (and PID-reuse candidates) longer.
-  → `W` is measured, not assumed (Decisions 4, 6), and the tombstone reaps on
-  a fixed cadence.
+  → `W` = 15 s is retained (sufficiency measured via the containment gate,
+  Decision 6), and the tombstone reaps on a fixed cadence.
 - **[Risk] PID reuse inside the candidate window** could attribute a late
   network event to the wrong instance.
   → On PSN-bearing versions the containment test plus the

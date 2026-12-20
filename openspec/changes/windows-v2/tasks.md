@@ -354,6 +354,18 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   confirming the dual-stack no-double-report invariant on the stream). No
   external IPv6 established (no global IPv6 route on the link) — environmental,
   not a decode defect.
+  — Evidence (tombstone W containment — the Decision 6 measurement,
+  2026-12-21, owner-confirmed, corrected binary): `monitor --json --duration
+  75` (elevated) against a loopback TCP listener, 200 short-lived `curl.exe`
+  (each opens a connection and exits). Result: 200 TcpEstablished + 200
+  TcpClose, all 400 attributed to curl.exe at `completeness: 0` (Complete),
+  `unattributed_all_events: 0`. That is 100% containment-join and zero false
+  attribution — Decision 6's gate (≥ 99.5% containment-join success, zero
+  false attribution) met at 100%, and no event needed a tombstone past its
+  provisional window. W stays 15 s: the containment hold is now proven, and
+  the exact skew is not separately instrumented — the conservative end of the
+  spike's 5–15 s window suffices and no spec requirement depends on W
+  (design.md Decision 6 sizing note).
 - [x] 4.4 Residual checks: observe the remaining unverified surfaces — the
   Kernel-Process template semantics (Pointer width, variable-length SID/
   string fields) — plus the IPv6 (dual-stack live run) and the
