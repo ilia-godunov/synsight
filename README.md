@@ -12,8 +12,8 @@ Windows 10 (version 1809+) carries the point-in-time snapshot backend via the
 IP Helper API plus the `windows-v2` ETW event stream for elevated processes:
 `check` and `snapshot` work at either elevation, an elevated `monitor` or
 `sync` runs the stream, and an unelevated `monitor` / `sync` exits 3 with a
-stderr diagnostic naming the stream absence. The Windows stream is still being
-live-verified (task 4.3 of `windows-v2`). See
+stderr diagnostic naming the stream absence. The stream is live-verified
+(windows-v2 tasks 4.3/4.4). See
 [`docs/adr/0018-windows10-backend.md`](docs/adr/0018-windows10-backend.md) and
 [`docs/building.md`](docs/building.md) §7.
 
@@ -64,7 +64,7 @@ sudo apt install libbpf1
 set applied locally (see `docs/building.md` §5). For any other distro or glibc,
 build from source below.
 
-**Hands-on:** a two-scenario walkthrough (discovery + monitoring) is in
+**Hands-on:** a three-scenario walkthrough (discovery, monitoring, Windows) is in
 [`docs/quickstart.md`](docs/quickstart.md).
 
 ## Build

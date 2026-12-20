@@ -253,8 +253,8 @@ content are verified on the owner's real Windows machines in task 4.3 of
   shared monitor/sync path opens `--trace-file` before calling `start()`, as
   on Linux, so an unelevated `--trace-file` run creates or truncates that
   file before the refusal; without `--trace-file` nothing is written before
-  the refusal. Live stream behaviour is being verified in task 4.3 of
-  `windows-v2`.
+  the refusal. Live stream behaviour is verified live; see `windows-v2`
+  tasks 4.3/4.4.
 
 ## Gotchas
 

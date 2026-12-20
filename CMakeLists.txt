@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 # Single source of truth for the SynSight version. It is projected into the
 # build as the SYNSIGHT_VERSION compile definition below and returned by
 # synsight::version(); no other file hard-codes the version string.
-project(synsight VERSION 0.2.0 LANGUAGES CXX)
+project(synsight VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

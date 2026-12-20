@@ -1,8 +1,9 @@
-# Quickstart — see it work in two scenarios
+# Quickstart — see it work in three scenarios
 
-Get `synsight-cli` onto a live Ubuntu 24.04 (amd64) machine and watch its two
-core moves: discover connections (no privileges) and stream connection events
-(needs capabilities). Build/toolchain detail lives in [`building.md`](building.md).
+Get `synsight-cli` onto a live Ubuntu 24.04 (amd64) machine (Scenarios 1–2) or
+Windows 10 1809+ x64 (Scenario 3) and watch its two core moves: discover
+connections (no privileges) and stream connection events (needs capabilities).
+Build/toolchain detail lives in [`building.md`](building.md).
 
 ## Get the binary
 
@@ -82,6 +83,49 @@ process's `pid=`/`short=`; events go to stdout, the trace dump to stderr.
 
 `--duration` takes bare seconds (`--duration 30` — a suffix like `30s` is
 rejected); `sync` takes `--window N` the same way, e.g. `./synsight-cli sync --window 10`.
+
+## Scenario 3 — Windows (snapshot + elevated stream)
+
+Windows 10 version 1809+ x64 only. Download the pre-release binary — the
+release is a pre-release, so the `latest` shortcut does not resolve; pin the
+exact tag:
+
+```powershell
+Invoke-WebRequest -Uri https://github.com/ilia-godunov/synsight/releases/download/v0.3.0/synsight-cli.exe -OutFile synsight-cli.exe
+.\synsight-cli.exe --version
+```
+
+In a normal (unelevated) PowerShell, `check` and `snapshot` need no admin:
+
+```powershell
+.\synsight-cli.exe check
+.\synsight-cli.exe snapshot --json
+```
+
+`check` reports `snapshot` supported and `stream` supported only when the
+process is elevated — unelevated, the stream record carries
+`InsufficientPrivileges`. `snapshot --json` returns the full connection table
+at either elevation; unelevated, attribution is partial (`exe_path` is empty
+for protected or other-session processes, and `completeness` marks the row).
+
+The live stream needs an elevated (Administrator) PowerShell:
+
+```powershell
+.\synsight-cli.exe monitor --duration 30
+```
+
+Generate traffic in a second terminal (a browser tab or `curl.exe https://example.com`).
+The stream emits `tcp established` → `tcp close` and `udp flow` records,
+carrying `pid=`/`short=`. There is no attempt phase on Windows — Variant A
+opens the lifecycle at the post-handshake established event (`windows-v2`
+design.md Decision 2).
+
+Machine data goes to stdout, diagnostics to stderr; exit 0 is success and
+exit 3 is the unelevated stream refusal (`monitor` / `sync` print a stderr
+diagnostic naming the stream absence). `--duration` takes bare seconds as on
+Linux, and `sync` takes `--window N` the same way. Windows elevation grants
+the whole process an Administrator token — there is no Linux-style per-binary
+capability set.
 
 ## What is NOT a failure
 
