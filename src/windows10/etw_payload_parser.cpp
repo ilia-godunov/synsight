@@ -176,8 +176,10 @@ std::optional<EventFamily> classify_family(std::uint16_t event_id) {
   return std::nullopt;
 }
 
-// Decision 3's corrected map. 14, 16, 17, 18, 30, 32, 34 and 49 are consumed
-// with no record (empty opcode); anything else is outside the map.
+// Decision 3's corrected map (Variant A, Decision 2: 12/28 is the client-side
+// established signal, 15/31 accept-side only). 14, 15, 16, 17, 18, 30, 31, 32,
+// 34 and 49 are consumed with no record (empty opcode); anything else is
+// outside the map.
 std::optional<NetworkTaskOpcode> opcode_for_event_id(std::uint16_t event_id) {
   switch (event_id) {
     case 10:
@@ -188,13 +190,10 @@ std::optional<NetworkTaskOpcode> opcode_for_event_id(std::uint16_t event_id) {
       return NetworkTaskOpcode::DataReceived;
     case 12:
     case 28:
-      return NetworkTaskOpcode::ConnectionAttempted;
+      return NetworkTaskOpcode::ConnectionEstablished;
     case 13:
     case 29:
       return NetworkTaskOpcode::DisconnectIssued;
-    case 15:
-    case 31:
-      return NetworkTaskOpcode::ConnectionAccepted;
     case 42:
     case 58:
       return NetworkTaskOpcode::UdpDataSent;

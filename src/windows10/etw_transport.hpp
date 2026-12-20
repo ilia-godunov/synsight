@@ -59,7 +59,7 @@ class EtwRecordSink {
 
   // The EventsLost delta observed since the previous non-zero delta
   // (design.md Decision 3): the consumer accumulates it into
-  // dropped_os_buffer() and flushes the state machine's attempt table.
+  // dropped_os_buffer() and flushes the state machine's connection table.
   virtual void on_events_lost(std::uint64_t delta) = 0;
 
   // One TDH plan-compilation failure for `key` (manifest not loaded, buffer
@@ -67,7 +67,7 @@ class EtwRecordSink {
   // event. The consumer accumulates it into the backend's
   // dropped_os_buffer() counter (SS-9) and traces the first failure per key.
   // Distinct from on_events_lost: it must NOT flush the state machine's
-  // attempt table.
+  // connection table.
   virtual void on_decode_failure(const EventLayoutPlanKey& key) = 0;
 };
 
@@ -123,7 +123,7 @@ class EtwTransport {
 
   // The EventRecordCallback entry point (internal): decodes one EVENT_RECORD
   // through the pure decoders and dispatches to the sink; reads EventsLost
-  // from the consumer logfile first so the attempt table is flushed before
+  // from the consumer logfile first so the connection table is flushed before
   // the record is ingested. Public only because the file-local Win32 callback
   // thunk (which receives no user parameter) must reach it.
   void handle_event_record(const void* event_record);

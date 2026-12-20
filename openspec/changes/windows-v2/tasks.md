@@ -37,7 +37,7 @@ table dies with the archive (the poc-v1/windows-v1 rule).
 
 ## 1. ETW payload decoders + clock conversion (`src/windows10/`, `tests/unit/`)
 
-- [ ] 1.1 Pure payload decoders for `KERNEL_NETWORK_TASK_TCPIP` /
+- [x] 1.1 Pure payload decoders for `KERNEL_NETWORK_TASK_TCPIP` /
   `KERNEL_NETWORK_TASK_UDPIP` (design.md Decision 3): opcode → transition kind,
   payload `PID`/`saddr`/`daddr`/`sport`/`dport` extraction, family projection.
   Platform-free, no Windows header. Verify: unit test on Linux against byte
@@ -53,22 +53,32 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   Established (post-handshake), 15/31 = accept-side only (consumed, no
   record), 16 = SYN-retransmit (consumed). Tick withdrawn — re-earn in the
   Variant-A implementer run.
-  — Evidence: `unit.test_etw_parse` green in verify.sh, rewritten against the
-  pinned layout (design.md Decision 3, corrected 2026-12-17): fixture
-  `EventLayoutPlan`s transcribed verbatim from the runtime TDH dump (all 22
-  Kernel-Network events, both families) execute over the live Win10 22H2
-  raw-hex UserData, asserting the PID@0/size@4 field order, network-order
-  addresses/ports, LE pid, the corrected opcode map (12=attempt, 15=accepted,
-  13=disconnect, 10/11=data; 14/16/17/18/49 consumed with no record; UDP
-  42→one UdpDatagram, 43 consumed), family read from the EventId never from
-  payload length, synthetic v6 fixtures with 16-byte Binary addresses
-  (26–32/34, 58/59), plan-key equality, and truncation → no record. The
-  Windows-only half (tdh_schema_compiler — TdhGetManifestEventInformation/
-  TdhGetEventInformation → plan, lazily cached; the etw_transport rekey —
-  provider GUID then plan by (EventId, Version, Is64Bit), the falsified
-  1000/1001 task constants deleted, tdh linked) is written-unverified on this
-  host and left for the post-push Windows CI job. Suite 35/35, clang-tidy
-  naming gate green, openspec validate 10/10.
+  — Evidence (re-earned 2026-12-21, Variant A — supersedes the pre-Variant-A
+  evidence that encoded the falsified 12=attempt/15=accepted map):
+  `unit.test_etw_parse` green in verify.sh, rewritten onto the Variant-A
+  opcode map (design.md Decisions 2/3): 12/28 classify to the renamed
+  `ConnectionEstablished` member (the client-side established signal, fired
+  after the 3-way handshake) with the live id-12 and synthetic id-28
+  fixtures asserting the full projection — PID@0/size@4 field order,
+  network-order addresses/ports, LE pid, saddr/sport → local, daddr/dport →
+  remote; 15/31 are consumed with no record: the dump-faithful plan still
+  executes over the live id-15 / synthetic id-31 payloads (the
+  Connectionattempted.Args template), but decode yields nullopt and the
+  classification carries no opcode — 15/31 join 14/16/17/18/30/32/34/49 in
+  the consumed set, so the transport's existing empty-opcode path consumes
+  them before any plan compile (no transport logic change); 13/29 →
+  DisconnectIssued; 10/11 data; UDP 42/43/58/59; family read from the
+  EventId never from payload length (33 and others unclassified); plan-key
+  equality; truncation → no record. The `ConnectionAttempted` /
+  `ConnectionAccepted` enum members are gone — the decoder cannot produce
+  an attempt or accept opcode, and the seam's `TcpTransitionKind::Attempt`
+  is never projected by the Windows path (grep-clean in src/ and tests/;
+  the enum value remains for the Linux path). The Windows-only half
+  (tdh_schema_compiler; the etw_transport rekey) is untouched except
+  comments, so its MSVC compile remains written-unverified on this host,
+  left for the post-push Windows CI job (unchanged status). Suite 35/35
+  tests passed (2 disabled), clang-tidy naming gate green, openspec
+  validate 10/10.
 - [x] 1.2 QPC → `QueryInterruptTime` conversion (design.md Decision 1): the
   linear map `interrupt_ns(t) = IT0 + (t − QPC0)·1e9/qpf`, 128-bit intermediate
   (`_umul128`/`_udiv128` under MSVC, `unsigned __int128` otherwise; fixture
@@ -112,7 +122,7 @@ table dies with the archive (the poc-v1/windows-v1 rule).
 
 ## 2. Connection state machine + process cache (`src/windows10/`, `tests/unit/`)
 
-- [ ] 2.1 Connection state machine (design.md Decision 3/2): opcode → record,
+- [x] 2.1 Connection state machine (design.md Decision 3/2): opcode → record,
   established-outbound (Variant A), `established_reported` dedup, always-close,
   bounded 16 384-entry table with the eviction order. Verify: unit test on
   Linux with injected records — full lifecycle, repeated
@@ -123,19 +133,36 @@ table dies with the archive (the poc-v1/windows-v1 rule).
   Established (opens the lifecycle), 15/31 accept-side only (no entry), failed
   connects never create entries (no "attempt" tier). Tick withdrawn — re-earn
   in the Variant-A implementer run; the evidence block below is superseded.
-  — Re-earned 2026-12-18 (Finding B): the dead ReconnectAttempted branch and its test injections are removed; the rewritten test is green — evidence below.
-  — Evidence: `unit.test_etw_state_machine` green in verify.sh: full lifecycle
-  (Attempt/Established/Close in order, SynSent/Established/Closed
-  projections, entry retained across close), failed attempt (attempt and
-  nothing more), repeated establish swallowed, duplicate close still
-  reported (no close-dedup flag), reconnect (a fresh `ConnectionAttempted` (12)) resets the lifecycle, accept
-  stamped before the attempt rejected, un-attempted / foreign-PID /
-  after-close accepts dropped (inbound → no record; family is part of the
-  key), data / UDP-receive / unknown opcodes consumed, UDP send → one
-  UdpDatagram per event, EventsLost flush + post-loss re-annotation, and
-  eviction at the full 16 384 capacity in the documented order (closed
-  oldest-first, then never-established, then oldest active) with all three
-  eviction counters asserted. Re-earned on the rewritten test: `test_reconnect_resets_lifecycle`'s two injections are now `ConnectionAttempted` and its assertions are unchanged (the machine's behaviour for opcode 12 is identical to the removed 16 branch); no test constructs `ReconnectAttempted` — opcode-16 state-machine semantics are untested per design.md's opcode-16 note.
+  — Evidence (re-earned 2026-12-21, Variant A — supersedes the pre-Variant-A
+  evidence that encoded the attempt-annotated mechanism):
+  `unit.test_etw_state_machine` green in verify.sh, rewritten to the
+  Variant-A machine (design.md Decisions 2/3): full lifecycle 12 →
+  `TcpTransition{Established}`/`TcpState::Established` then 13 →
+  `Close`/`TcpState::Closed`, entry retained across close; repeated
+  establishment swallowed (a second 12 with no intervening close emits
+  nothing); close resets `established_reported`, so a fresh 12 on the same
+  tuple re-reports Established and refreshes the stored attribution;
+  reconnect shape (12 re-opens the lifecycle after a close; no
+  `ReconnectAttempted` member exists and opcode-16 state-machine semantics
+  are untested per design.md's opcode-16 note); a failed connect never
+  creates an entry (data events consumed, entry_count 0, and an untracked
+  close is still emitted — never-drop); duplicate close still reported (no
+  close-dedup flag); family is part of the key (a v4-mapped-v6 tuple is its
+  own entry — 12/13-based); data / UDP-receive / Unknown consumed; UDP send
+  → one `UdpDatagram` per event; EventsLost flush + post-loss rebuild (a
+  post-loss 12 re-reports Established, an untracked post-loss close still
+  emits); two-tier eviction at the full 16 384 capacity in the documented
+  order (closed oldest-first → `evicted_closed`, then oldest active →
+  `evicted_active`; the never-established tier and its counter are gone).
+  `established_attribution_for` (renamed from `attempt_attribution_for`)
+  keeps the four-tuple close-fallback correlation with the established-time
+  attribution, latest establish wins. No code path in the Windows stream
+  produces `TcpTransitionKind::Attempt` (grep-clean in src/ and tests/; the
+  seam value remains for the Linux path). The pipeline-level legs were
+  rewritten with it (`unit.test_etw_attribution` green: established-time
+  tuple-correlation fallback, pid-0 mark, never drop). Suite 35/35 tests
+  passed (2 disabled), clang-tidy naming gate green, openspec validate
+  10/10.
 - [x] 2.2 Process cache + temporal join (design.md Decision 4): key
   `(PID, ProcessSequenceNumber, CreateTime)` where the event's version carries
   PSN, else `(PID, CreateTime)` fallback; seed entries (session-start lower

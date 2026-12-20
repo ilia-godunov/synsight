@@ -95,10 +95,10 @@ std::optional<DecodedPayload> execute_event_layout_plan(
     const EventLayoutPlan& plan, std::span<const std::byte> payload);
 
 // Family, transport protocol and optional lifecycle opcode for one
-// Kernel-Network EventId (Decision 3's map). nullopt for EventIds outside the
-// manifest's family sets (unknown ids such as 0, 33, 50). A classified EventId
-// whose event is consumed with no record (14, 16, 17, 18, 30, 32, 34, 49) has
-// an empty opcode.
+// Kernel-Network EventId (Decision 3's map, Variant A per Decision 2). nullopt
+// for EventIds outside the manifest's family sets (unknown ids such as 0, 33,
+// 50). A classified EventId whose event is consumed with no record (14, 15,
+// 16, 17, 18, 30, 31, 32, 34, 49) has an empty opcode.
 struct NetworkEventClassification {
   AddressFamily family;
   Protocol protocol;

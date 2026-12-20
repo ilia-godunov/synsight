@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Task 2.3: attribution output + socket-outlives-process fallback. Covers the
-// shared quantise_creation_time exact values, basename short_name, the three
-// close-fallback branches (cache hit, tuple-correlation, pid-0 ProcessExited),
-// unresolvable attempt/accept/UDP records (never dropped), QPC ->
+// Task 2.3: attribution output + socket-outlives-process fallback (Variant A,
+// design.md Decisions 2/3). Covers the shared quantise_creation_time exact
+// values, basename short_name, the three close-fallback branches (cache hit,
+// tuple-correlation, pid-0 ProcessExited), unresolvable established/UDP
+// records (never dropped; opcode 15 never reaches the pipeline), QPC ->
 // QueryInterruptTime ts translation through the injected anchor, the
 // monotonic clamp, re-anchoring, and the pipeline's process-event /
 // EventsLost / housekeeping wiring.
@@ -124,24 +125,25 @@ void test_close_cache_hit_attribution() {
   const Endpoint local = make_endpoint(test_util::ipv4(10, 0, 0, 5), 40000);
   const Endpoint remote = make_endpoint(test_util::ipv4(93, 184, 216, 34), 443);
 
-  // Attempt before the process is known: emitted with the pid-0 mark (never
-  // dropped), and the state-machine entry stores that attempt-time mark.
+  // Establish before the process is known: emitted with the pid-0 mark (never
+  // dropped), and the state-machine entry stores that established-time mark.
   pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAttempted, 1234, local, remote), qpc0,
-      out);
+      tcp_event(NetworkTaskOpcode::ConnectionEstablished, 1234, local, remote),
+      qpc0, out);
   CHECK(out.size() == 1);
-  const TcpTransition& attempt = as_tcp(out[0]);
-  CHECK(attempt.kind == TcpTransitionKind::Attempt);
-  CHECK(attempt.ts_ns == it0);
-  CHECK(attempt.connection.process.instance.pid == 0);
-  CHECK(attempt.connection.process.instance.start_time_ns == 0);
-  CHECK(attempt.connection.process.exe_path.empty());
-  CHECK(attempt.connection.process.short_name.empty());
-  CHECK(attempt.connection.completeness == Completeness::ProcessExited);
+  const TcpTransition& established = as_tcp(out[0]);
+  CHECK(established.kind == TcpTransitionKind::Established);
+  CHECK(established.connection.tcp_state == TcpState::Established);
+  CHECK(established.ts_ns == it0);
+  CHECK(established.connection.process.instance.pid == 0);
+  CHECK(established.connection.process.instance.start_time_ns == 0);
+  CHECK(established.connection.process.exe_path.empty());
+  CHECK(established.connection.process.short_name.empty());
+  CHECK(established.connection.completeness == Completeness::ProcessExited);
 
   // Now the process becomes known (seed lower bound = session-start qpc0).
   // Branch (a): the close's payload PID resolves in the cache at the close's
-  // QPC, so normal attribution wins over the attempt-time pid-0 mark.
+  // QPC, so normal attribution wins over the established-time pid-0 mark.
   pipeline.seed_process(1234, spike_create_time, curl_image);
   pipeline.ingest_network_event(
       tcp_event(NetworkTaskOpcode::DisconnectIssued, 1234, local, remote),
@@ -161,7 +163,7 @@ void test_close_cache_hit_attribution() {
 void test_close_tuple_correlation_fallback() {
   // Branch (b), same payload PID: the cache no longer contains the close's
   // QPC (past Stop + W), but the tuple's state-machine entry carries the
-  // attempt-time attribution, and the close is emitted with it.
+  // established-time attribution, and the close is emitted with it.
   EtwPipeline pipeline;
   pipeline.set_anchor(qpc0, it0, ten_mhz);
   std::vector<BackendRecord> out;
@@ -170,14 +172,15 @@ void test_close_tuple_correlation_fallback() {
 
   pipeline.seed_process(4242, spike_create_time, curl_image);
   pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAttempted, 4242, local, remote),
+      tcp_event(NetworkTaskOpcode::ConnectionEstablished, 4242, local, remote),
       qpc0 + 1'000'000ULL, out);
   CHECK(out.size() == 1);
-  const TcpTransition& attempt = as_tcp(out[0]);
-  CHECK(attempt.connection.process.instance.pid == 4242);
-  CHECK(attempt.connection.process.instance.start_time_ns == spike_start_ns);
-  CHECK(attempt.connection.process.exe_path == curl_image);
-  CHECK(attempt.connection.process.short_name == "curl.exe");
+  const TcpTransition& established = as_tcp(out[0]);
+  CHECK(established.kind == TcpTransitionKind::Established);
+  CHECK(established.connection.process.instance.pid == 4242);
+  CHECK(established.connection.process.instance.start_time_ns == spike_start_ns);
+  CHECK(established.connection.process.exe_path == curl_image);
+  CHECK(established.connection.process.short_name == "curl.exe");
 
   pipeline.ingest_process_event(
       process_event(2, 4242, 1, spike_create_time, curl_image),
@@ -198,7 +201,7 @@ void test_close_tuple_correlation_fallback() {
   CHECK(close.ts_ns == it0 + 15'200'000'100ULL);
 
   // Branch (b) with an unresolvable payload PID (0): the five-tuple lookup
-  // would miss, but four-tuple correlation finds the tracked attempt.
+  // would miss, but four-tuple correlation finds the tracked establish.
   EtwPipeline pipeline_zero_pid;
   pipeline_zero_pid.set_anchor(qpc0, it0, ten_mhz);
   std::vector<BackendRecord> out_zero;
@@ -208,7 +211,7 @@ void test_close_tuple_correlation_fallback() {
 
   pipeline_zero_pid.seed_process(777, spike_create_time, tool_image);
   pipeline_zero_pid.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAttempted, 777, local2, remote2),
+      tcp_event(NetworkTaskOpcode::ConnectionEstablished, 777, local2, remote2),
       qpc0 + 1'000'000ULL, out_zero);
   pipeline_zero_pid.ingest_network_event(
       tcp_event(NetworkTaskOpcode::DisconnectIssued, 0, local2, remote2),
@@ -247,39 +250,29 @@ void test_close_unattributed_fallback() {
   CHECK(close.ts_ns == it0 + 200'000'000ULL);
 }
 
-void test_unresolvable_attempt_accept_udp() {
+void test_unresolvable_established_udp() {
   EtwPipeline pipeline;
   pipeline.set_anchor(qpc0, it0, ten_mhz);
   std::vector<BackendRecord> out;
   const Endpoint local = make_endpoint(test_util::ipv4(10, 0, 0, 5), 40000);
   const Endpoint remote = make_endpoint(test_util::ipv4(93, 184, 216, 34), 443);
 
-  // Unresolvable attempt: emitted with the pid-0 mark, never dropped.
+  // Unresolvable 12 (established signal): emitted with the pid-0 mark, never
+  // dropped. Opcode 15 never reaches the pipeline (the decoder classifies it
+  // consumed with no record), so there is no accept record.
   pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAttempted, 555, local, remote), qpc0,
-      out);
+      tcp_event(NetworkTaskOpcode::ConnectionEstablished, 555, local, remote),
+      qpc0, out);
   CHECK(out.size() == 1);
-  const TcpTransition& attempt = as_tcp(out[0]);
-  CHECK(attempt.kind == TcpTransitionKind::Attempt);
-  CHECK(attempt.connection.tcp_state == TcpState::SynSent);
-  CHECK(attempt.connection.process.instance.pid == 0);
-  CHECK(attempt.connection.process.instance.start_time_ns == 0);
-  CHECK(attempt.connection.process.exe_path.empty());
-  CHECK(attempt.connection.process.short_name.empty());
-  CHECK(attempt.connection.completeness == Completeness::ProcessExited);
-  CHECK(attempt.ts_ns == it0);
-
-  // The accept is still annotated by the attempt's payload PID (the key is
-  // the payload PID, not the attributed pid 0); unresolvable -> pid-0 mark.
-  pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAccepted, 555, local, remote),
-      qpc0 + 1'000'000ULL, out);
-  CHECK(out.size() == 2);
-  const TcpTransition& established = as_tcp(out[1]);
+  const TcpTransition& established = as_tcp(out[0]);
   CHECK(established.kind == TcpTransitionKind::Established);
+  CHECK(established.connection.tcp_state == TcpState::Established);
   CHECK(established.connection.process.instance.pid == 0);
+  CHECK(established.connection.process.instance.start_time_ns == 0);
+  CHECK(established.connection.process.exe_path.empty());
+  CHECK(established.connection.process.short_name.empty());
   CHECK(established.connection.completeness == Completeness::ProcessExited);
-  CHECK(established.ts_ns == it0 + 100'000'000ULL);
+  CHECK(established.ts_ns == it0);
 
   // Unresolvable UDP send: emitted marked, one datagram record.
   const Endpoint udp_local = make_endpoint(test_util::ipv4(10, 0, 0, 9), 53000);
@@ -287,8 +280,8 @@ void test_unresolvable_attempt_accept_udp() {
   pipeline.ingest_network_event(
       udp_event(NetworkTaskOpcode::UdpDataSent, 556, udp_local, udp_remote),
       qpc0 + 1'500'000ULL, out);
-  CHECK(out.size() == 3);
-  const UdpDatagram& datagram = as_udp(out[2]);
+  CHECK(out.size() == 2);
+  const UdpDatagram& datagram = as_udp(out[1]);
   CHECK(datagram.connection.protocol == Protocol::Udp);
   CHECK(datagram.connection.tcp_state == TcpState::Unknown);
   CHECK(datagram.connection.process.instance.pid == 0);
@@ -299,12 +292,12 @@ void test_unresolvable_attempt_accept_udp() {
   CHECK(datagram.ts_ns == it0 + 150'000'000ULL);
 
   // Close of the tracked-but-unattributed tuple: tuple fallback yields the
-  // attempt-time pid-0 mark and the close is still emitted.
+  // established-time pid-0 mark and the close is still emitted.
   pipeline.ingest_network_event(
       tcp_event(NetworkTaskOpcode::DisconnectIssued, 555, local, remote),
       qpc0 + 2'000'000ULL, out);
-  CHECK(out.size() == 4);
-  const TcpTransition& close = as_tcp(out[3]);
+  CHECK(out.size() == 3);
+  const TcpTransition& close = as_tcp(out[2]);
   CHECK(close.kind == TcpTransitionKind::Close);
   CHECK(close.connection.process.instance.pid == 0);
   CHECK(close.connection.completeness == Completeness::ProcessExited);
@@ -323,14 +316,14 @@ void test_pid0_payload_never_resolves_via_cache() {
   pipeline.seed_process(1234, spike_create_time, curl_image);
 
   pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAttempted, 1234, tracked_local,
+      tcp_event(NetworkTaskOpcode::ConnectionEstablished, 1234, tracked_local,
                 remote),
       qpc0 + 1'000'000ULL, out);
   CHECK(out.size() == 1);
   CHECK(as_tcp(out[0]).connection.process.instance.pid == 1234);
 
   // Close with payload PID 0 on the tracked tuple: payload PID 0 never
-  // resolves via the cache, so tuple-correlation supplies the attempt-time
+  // resolves via the cache, so tuple-correlation supplies the established-time
   // 1234 attribution — not the PID-0 seed's identity.
   pipeline.ingest_network_event(
       tcp_event(NetworkTaskOpcode::DisconnectIssued, 0, tracked_local, remote),
@@ -344,26 +337,15 @@ void test_pid0_payload_never_resolves_via_cache() {
   CHECK(close.connection.process.short_name == "curl.exe");
   CHECK(close.connection.completeness == Completeness::Complete);
 
-  // Attempt / accept / UDP with payload PID 0 get the pid-0 mark, not the
-  // PID-0 seed's identity.
+  // Established / UDP with payload PID 0 get the pid-0 mark, not the PID-0
+  // seed's identity. (Opcode 15 never reaches the pipeline, so there is no
+  // accept leg.)
   const Endpoint zero_local = make_endpoint(test_util::ipv4(10, 0, 0, 7), 40002);
   pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAttempted, 0, zero_local, remote),
+      tcp_event(NetworkTaskOpcode::ConnectionEstablished, 0, zero_local, remote),
       qpc0 + 3'000'000ULL, out);
   CHECK(out.size() == 3);
-  const TcpTransition& zero_attempt = as_tcp(out[2]);
-  CHECK(zero_attempt.kind == TcpTransitionKind::Attempt);
-  CHECK(zero_attempt.connection.process.instance.pid == 0);
-  CHECK(zero_attempt.connection.process.instance.start_time_ns == 0);
-  CHECK(zero_attempt.connection.process.exe_path.empty());
-  CHECK(zero_attempt.connection.process.short_name.empty());
-  CHECK(zero_attempt.connection.completeness == Completeness::ProcessExited);
-
-  pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAccepted, 0, zero_local, remote),
-      qpc0 + 4'000'000ULL, out);
-  CHECK(out.size() == 4);
-  const TcpTransition& zero_established = as_tcp(out[3]);
+  const TcpTransition& zero_established = as_tcp(out[2]);
   CHECK(zero_established.kind == TcpTransitionKind::Established);
   CHECK(zero_established.connection.process.instance.pid == 0);
   CHECK(zero_established.connection.process.instance.start_time_ns == 0);
@@ -375,8 +357,8 @@ void test_pid0_payload_never_resolves_via_cache() {
   pipeline.ingest_network_event(
       udp_event(NetworkTaskOpcode::UdpDataSent, 0, udp_local, remote),
       qpc0 + 5'000'000ULL, out);
-  CHECK(out.size() == 5);
-  const UdpDatagram& zero_udp = as_udp(out[4]);
+  CHECK(out.size() == 4);
+  const UdpDatagram& zero_udp = as_udp(out[3]);
   CHECK(zero_udp.connection.process.instance.pid == 0);
   CHECK(zero_udp.connection.process.instance.start_time_ns == 0);
   CHECK(zero_udp.connection.process.exe_path.empty());
@@ -391,11 +373,12 @@ void test_ts_translation_clamp_and_reanchor() {
   const Endpoint local = make_endpoint(test_util::ipv4(10, 0, 0, 5), 40000);
   const Endpoint remote = make_endpoint(test_util::ipv4(93, 184, 216, 34), 443);
 
-  // Attempt at delta 0 -> IT0.
+  // Establish at delta 0 -> IT0.
   pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAttempted, 1, local, remote), qpc0,
-      out);
+      tcp_event(NetworkTaskOpcode::ConnectionEstablished, 1, local, remote),
+      qpc0, out);
   CHECK(out.size() == 1);
+  CHECK(as_tcp(out[0]).kind == TcpTransitionKind::Established);
   CHECK(as_tcp(out[0]).ts_ns == it0);
 
   // A consumed event at delta 0.5 s does not emit and must not advance
@@ -405,11 +388,15 @@ void test_ts_translation_clamp_and_reanchor() {
       qpc0 + 5'000'000ULL, out);
   CHECK(out.size() == 1);
 
-  // Accept at delta 0.2 s -> IT0 + 200 ms (not clamped to the consumed 0.5 s).
+  // A 12 on a different tuple at delta 0.2 s -> IT0 + 200 ms (emits because
+  // it is a distinct key; not clamped to the consumed 0.5 s).
+  const Endpoint other_local = make_endpoint(test_util::ipv4(10, 0, 0, 7), 40002);
   pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAccepted, 1, local, remote),
+      tcp_event(NetworkTaskOpcode::ConnectionEstablished, 1, other_local,
+                remote),
       qpc0 + 2'000'000ULL, out);
   CHECK(out.size() == 2);
+  CHECK(as_tcp(out[1]).kind == TcpTransitionKind::Established);
   CHECK(as_tcp(out[1]).ts_ns == it0 + 200'000'000ULL);
 
   // Close at an earlier QPC (delta 0.1 s) is clamped non-decreasing to the
@@ -425,7 +412,7 @@ void test_ts_translation_clamp_and_reanchor() {
   pipeline.set_anchor(qpc0 + 3'000'000ULL, it0 + 300'000'000ULL, ten_mhz);
   const Endpoint local2 = make_endpoint(test_util::ipv4(10, 0, 0, 6), 40001);
   pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAttempted, 2, local2, remote),
+      tcp_event(NetworkTaskOpcode::ConnectionEstablished, 2, local2, remote),
       qpc0 + 4'000'000ULL, out);
   CHECK(out.size() == 4);
   CHECK(as_tcp(out[3]).ts_ns == it0 + 400'000'000ULL);
@@ -450,28 +437,22 @@ void test_process_event_wiring_events_lost_and_housekeeping() {
       process_event(1, 800, 7, spike_create_time, curl_image),
       qpc0 + 500'000ULL);
   pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAttempted, 800, local, remote),
+      tcp_event(NetworkTaskOpcode::ConnectionEstablished, 800, local, remote),
       qpc0 + 1'000'000ULL, out);
   CHECK(out.size() == 1);
+  CHECK(as_tcp(out[0]).kind == TcpTransitionKind::Established);
   CHECK(as_tcp(out[0]).connection.process.instance.pid == 800);
   CHECK(as_tcp(out[0]).connection.process.short_name == "curl.exe");
 
-  // EventsLost flushes the attempt table: an accept after the loss is dropped
-  // until a post-loss attempt re-annotates the tuple.
+  // EventsLost flushes the connection table: the per-entry flag state is
+  // gone, so a post-loss 12 on the same tuple rebuilds the entry and
+  // re-reports Established.
   pipeline.on_events_lost();
   pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAccepted, 800, local, remote),
-      qpc0 + 1'500'000ULL, out);
-  CHECK(out.size() == 1);
-  pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAttempted, 800, local, remote),
+      tcp_event(NetworkTaskOpcode::ConnectionEstablished, 800, local, remote),
       qpc0 + 2'000'000ULL, out);
-  pipeline.ingest_network_event(
-      tcp_event(NetworkTaskOpcode::ConnectionAccepted, 800, local, remote),
-      qpc0 + 2'500'000ULL, out);
-  CHECK(out.size() == 3);
-  CHECK(as_tcp(out[1]).kind == TcpTransitionKind::Attempt);
-  CHECK(as_tcp(out[2]).kind == TcpTransitionKind::Established);
+  CHECK(out.size() == 2);
+  CHECK(as_tcp(out[1]).kind == TcpTransitionKind::Established);
 
   // EventID 2 (stop) plus housekeeping reaps the tombstone past Stop + W.
   const std::uint64_t stop_qpc = qpc0 + 3'000'000ULL;
@@ -490,7 +471,7 @@ int main() {
   test_close_cache_hit_attribution();
   test_close_tuple_correlation_fallback();
   test_close_unattributed_fallback();
-  test_unresolvable_attempt_accept_udp();
+  test_unresolvable_established_udp();
   test_pid0_payload_never_resolves_via_cache();
   test_ts_translation_clamp_and_reanchor();
   test_process_event_wiring_events_lost_and_housekeeping();

@@ -10,51 +10,58 @@
 // event stream is expected in session order; all internal bookkeeping uses the
 // session's native QPC domain (the pipeline translates to the product domain
 // once, at emission — design.md Decision 1). The state machine is independent
-// of the ETW payload layouts (the slice-1 decoder produces NetworkTaskEvent;
-// the v6 layout is specified-but-unpinned, design.md Decision 6).
+// of the ETW payload layouts (the slice-1 decoder produces NetworkTaskEvent
+// for both address families, design.md Decision 3).
 //
-// Rules (design.md Decision 3):
-//   * Connection attempted -> TcpTransition{Attempt}
-//     every occurrence, projected TcpState::SynSent; a fresh lifecycle opens
-//     (established_reported = false, closed = false, ordering timestamp
-//     refreshed) and the attempt-time attribution is stored on the entry.
-//   * Connection accepted -> TcpTransition{Established} only when an entry
-//     exists for the five-tuple key, its lifecycle is open, an Attempt
-//     preceded it and established_reported is false ("attempt-annotated
-//     outbound", Decision 2); the flag is then set. A second accept with no
-//     intervening attempt is swallowed. An unattempted accept is inbound and
-//     dropped with no record at all (Decision 2's conservative over-drop).
-//   * Disconnect issued -> TcpTransition{Close} unconditionally (no
-//     close-dedup flag); the entry's lifecycle is marked closed but the entry
-//     is NOT evicted, so a later duplicate close on the same tuple still finds
-//     it. Projected TcpState::Closed.
+// Rules (design.md Decisions 2/3, Variant A):
+//   * Connection established (manifest opcode 12 "Connection attempted",
+//     EventId 12/28) -> TcpTransition{Established}, projected
+//     TcpState::Established. It is the client-side post-handshake signal, so
+//     it opens the lifecycle: with no entry for the key one is created
+//     (established_reported = true, closed = false, established_qpc and
+//     ordering_qpc = qpc, the established-time attribution stored) and the
+//     record is emitted. A second 12 with no intervening close
+//     (established_reported already true) is swallowed. When the entry's close
+//     reset established_reported to false (a fresh connection after the old
+//     one closed), Established is reported again and the entry is refreshed.
+//   * Disconnect issued (opcode 13) -> TcpTransition{Close} unconditionally
+//     (no close-dedup flag); the entry is marked closed and established_reported
+//     reset to false (so a later 12 on the tuple re-reports Established), but
+//     the entry is NOT evicted, so a later duplicate close on the same tuple
+//     still finds it. Projected TcpState::Closed.
 //   * TCP Data sent / Data received, UDP Data received, Unknown -> consumed,
 //     no transition and no record.
 //   * UDP Data sent -> one UdpDatagram per event, projected TcpState::Unknown.
+// Opcode 15 "Connection accepted" is inbound-only and never reaches the state
+// machine (the decoder classifies EventId 15/31 consumed with no record);
+// opcode 16 "Reconnect attempted" is SYN retransmission, likewise consumed
+// with no record. No path in the Windows stream produces
+// TcpTransitionKind::Attempt: Variant A projects Established -> Close only
+// (Decision 2's limitations).
 //
 // The per-connection key is the five-tuple (local address, local port, remote
 // address, remote port, PID); the address family is part of the address
 // comparison (a v4-mapped-v6 address is its own key — never normalised away).
 // `connid` is deliberately absent (the spike captured connid == 0 in every
-// event). Direction is not a key component: only attempted connections enter
-// the table.
+// event). Direction is not a key component: only connections that completed
+// the client-side handshake (opcode 12) enter the table.
 //
 // Bounded state (Decision 3): capacity 16 384 entries. Under pressure a new
-// entry evicts, in order: (1) closed entries, oldest first; (2) never-
-// established (failed-attempt) entries, oldest first; (3) oldest active
-// entries, last. "Oldest" is the smallest ordering timestamp — the QPC of the
-// entry's most recent lifecycle transition (attempt/accept/close; data events
-// never touch it). Evictions are counted, not silent.
+// entry evicts, in order: (1) closed entries, oldest first; (2) oldest active
+// entries, last. Two tiers only: a failed connect emits no opcode 12, so it
+// never creates an entry. "Oldest" is the smallest ordering timestamp — the
+// QPC of the entry's most recent lifecycle transition (establish/close; data
+// events never touch it). Evictions are counted, not silent.
 //
-// `EventsLost` (`flush()` / `on_events_lost()`) empties the table: accepts
-// after a loss must be re-annotated by post-loss attempts, never annotated by
-// a pre-loss attempt.
+// `EventsLost` (`flush()` / `on_events_lost()`) empties the connection table:
+// a lost 12/13 makes the per-entry flag state unreliable, so post-loss
+// lifecycle signals (12/13) rebuild entries from the events that follow.
 //
 // Close attribution fallback (Decision 4, socket-outlives-process edge) is
 // composed in EtwPipeline: the close record carries the attribution supplied
-// to `handle()`. The pipeline reads an entry's attempt-time attribution back
-// through `attempt_attribution_for(local, remote)` (four-tuple correlation)
-// when the process cache cannot resolve the close's payload PID.
+// to `handle()`. The pipeline reads an entry's established-time attribution
+// back through `established_attribution_for(local, remote)` (four-tuple
+// correlation) when the process cache cannot resolve the close's payload PID.
 
 #include <cstddef>
 #include <cstdint>
@@ -105,7 +112,6 @@ class ConnectionStateMachine {
   // flush().
   struct EvictionCounters {
     std::uint64_t evicted_closed{0};
-    std::uint64_t evicted_never_established{0};
     std::uint64_t evicted_active{0};
   };
 
@@ -121,16 +127,17 @@ class ConnectionStateMachine {
               std::vector<synsight::detail::BackendRecord>& out);
 
   // Four-tuple correlation for the socket-outlives-process close fallback
-  // (Decision 4): the attempt-time attribution stored on the state-machine
+  // (Decision 4): the established-time attribution stored on the state-machine
   // entry matching (local, remote), ignoring the payload PID. When several
   // entries share the four-tuple (PID reuse of a tuple), the entry whose most
-  // recent attempt is latest wins. nullopt when the tuple is untracked.
-  std::optional<ProcessAttribution> attempt_attribution_for(
+  // recent establishment timestamp is latest wins. nullopt when the tuple is
+  // untracked.
+  std::optional<ProcessAttribution> established_attribution_for(
       const synsight::Endpoint& local, const synsight::Endpoint& remote) const;
 
-  // EventsLost (Decision 3): empties the attempt table so accepts after a loss
-  // must be re-annotated by post-loss attempts. `on_events_lost()` is the
-  // named alias the transport calls.
+  // EventsLost (Decision 3): empties the connection table so the per-entry
+  // flag state after a loss is rebuilt from post-loss lifecycle signals.
+  // `on_events_lost()` is the named alias the transport calls.
   void flush();
   void on_events_lost() { flush(); }
 
@@ -141,16 +148,15 @@ class ConnectionStateMachine {
   struct Entry {
     bool established_reported{false};
     bool closed{false};
-    std::uint64_t attempt_qpc{0};   // QPC of the most recent Attempt
-    std::uint64_t ordering_qpc{0};  // QPC of the most recent lifecycle transition
-    ProcessAttribution attribution; // attributed at the most recent Attempt
+    std::uint64_t established_qpc{0};  // QPC of the most recent Established
+    std::uint64_t ordering_qpc{0};     // QPC of the most recent lifecycle transition
+    ProcessAttribution attribution;    // attributed at the most recent Established
   };
 
   using Table = std::map<ConnectionKey, Entry, ConnectionKeyLess>;
 
   // Evicts one entry if the table is at capacity, honouring the Decision 3
-  // order: closed oldest-first, then never-established oldest-first, then
-  // oldest active.
+  // order: closed oldest-first, then oldest active.
   void evict_one_for_capacity();
 
   Table entries_;

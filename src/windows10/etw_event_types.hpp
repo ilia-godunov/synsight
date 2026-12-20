@@ -14,21 +14,26 @@
 namespace synsight::windows10 {
 
 // Lifecycle opcodes of the Microsoft-Windows-Kernel-Network provider that the
-// decoder maps (design.md Decision 3's corrected manifest-pinned map). The
-// members below are the manifest-pinned map (Decision 3); values are symbolic
-// only (never serialized), so member order carries no wire meaning. The
-// numbers below are the manifest opcodes, and the EventIds carry the family
-// (TCPv4 10-18, TCPv6 26-32 and 34, UDPv4 42/43/49, UDPv6 58/59):
-//   ConnectionAttempted = opcode 12 (EventId 12/28)
-//   ConnectionAccepted  = opcode 15 (EventId 15/31)
-//   DataSent            = opcode 10 (EventId 10/26)
-//   DataReceived        = opcode 11 (EventId 11/27)
-//   DisconnectIssued    = opcode 13 (EventId 13/29)
-//   UdpDataSent         = opcode 42 (EventId 42/58)
-//   UdpDataReceived     = opcode 43 (EventId 43/59)
+// decoder maps (design.md Decision 3's corrected manifest-pinned map, Variant A
+// per Decision 2). The members below are the manifest-pinned map (Decision 3);
+// values are symbolic only (never serialized), so member order carries no wire
+// meaning. The numbers below are the manifest opcodes, and the EventIds carry
+// the family (TCPv4 10-18, TCPv6 26-32 and 34, UDPv4 42/43/49, UDPv6 58/59):
+//   ConnectionEstablished = opcode 12 (EventId 12/28)
+//   DataSent              = opcode 10 (EventId 10/26)
+//   DataReceived          = opcode 11 (EventId 11/27)
+//   DisconnectIssued      = opcode 13 (EventId 13/29)
+//   UdpDataSent           = opcode 42 (EventId 42/58)
+//   UdpDataReceived       = opcode 43 (EventId 43/59)
+// Manifest opcode 15 "Connection accepted" (EventId 15/31) was removed under
+// Variant A: it fires only on the accepting side (inbound) and is consumed
+// with no record, so the plan-based decoder NEVER produces a member for it.
 enum class NetworkTaskOpcode : std::uint8_t {
-  ConnectionAttempted,  // TCP manifest opcode 12: Connection attempted
-  ConnectionAccepted,   // TCP manifest opcode 15: Connection accepted
+  // TCP manifest opcode 12 "Connection attempted" (EventId 12/28): the
+  // client-side established signal under Variant A (design.md Decision 2). It
+  // fires after the 3-way handshake completes, opens the lifecycle and
+  // projects TcpTransition{Established}.
+  ConnectionEstablished,
   DataSent,             // TCP manifest opcode 10: Data sent
   DataReceived,         // TCP manifest opcode 11: Data received
   DisconnectIssued,     // TCP manifest opcode 13: Disconnect issued

@@ -26,9 +26,9 @@
 //   1. the cache resolves the payload PID at the close's QPC -> attribute
 //      normally;
 //   2. else tuple-correlation: the state machine's entry for the four-tuple
-//      carries its attempt-time attribution -> emit the close with it;
+//      carries its established-time attribution -> emit the close with it;
 //   3. else -> pid 0 + Completeness::ProcessExited.
-// A close is never dropped. Attempts, accepts and UDP sends use the cache
+// A close is never dropped. Established events and UDP sends use the cache
 // join; a failed join gives them the pid-0 mark (never dropped). Payload pid 0
 // is the "unknown" sentinel and never resolves via the cache: closes go
 // straight to tuple-correlation (then the pid-0 mark), other opcodes to the
@@ -70,9 +70,9 @@ class EtwPipeline {
   void ingest_network_event(const NetworkTaskEvent& event, std::uint64_t qpc,
                             std::vector<synsight::detail::BackendRecord>& out);
 
-  // EventsLost: flushes the attempt table (Decision 3) — accepts after a loss
-  // must be re-annotated by post-loss attempts. The loss counter itself
-  // belongs to the transport's dropped_os_buffer() accounting.
+  // EventsLost: flushes the connection table (Decision 3) — post-loss
+  // lifecycle signals (12/13) rebuild entries. The loss counter itself belongs
+  // to the transport's dropped_os_buffer() accounting.
   void on_events_lost();
 
   // 1 s housekeeping cadence (slice 3): tombstone reaping against

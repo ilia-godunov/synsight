@@ -88,10 +88,10 @@ ProcessAttribution EtwPipeline::resolve_attribution(
   }
 
   // Decision 4 socket-outlives-process fallback, close only: tuple-
-  // correlation against the state-machine entry's attempt-time attribution.
+  // correlation against the state-machine entry's established-time attribution.
   if (event.opcode == NetworkTaskOpcode::DisconnectIssued) {
     if (std::optional<ProcessAttribution> tracked =
-            state_machine_.attempt_attribution_for(event.local, event.remote)) {
+            state_machine_.established_attribution_for(event.local, event.remote)) {
       return *tracked;
     }
   }

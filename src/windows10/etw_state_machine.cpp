@@ -32,15 +32,11 @@ ConnectionInfo make_connection(const NetworkTaskEvent& event, Protocol protocol,
   return info;
 }
 
-// Eviction priority: lower number is evicted first (Decision 3).
-int eviction_priority(bool closed, bool established_reported) {
-  if (closed) {
-    return 0;  // closed entries first
-  }
-  if (!established_reported) {
-    return 1;  // never-established (failed-attempt) entries next
-  }
-  return 2;  // active entries last
+// Eviction priority: lower number is evicted first (Decision 3). Two tiers
+// only: closed entries first, then active entries (a failed connect emits no
+// opcode 12, so it never creates an entry).
+int eviction_priority(bool closed) {
+  return closed ? 0 : 1;
 }
 
 }  // namespace
@@ -84,55 +80,34 @@ void ConnectionStateMachine::handle(
     const ProcessAttribution& attribution,
     std::vector<synsight::detail::BackendRecord>& out) {
   switch (event.opcode) {
-    case NetworkTaskOpcode::ConnectionAttempted: {
-      // Every attempt is reported and opens a fresh lifecycle; a retry arrives
-      // as a fresh Connection attempted (12) rather than re-reporting the old
-      // one.
-      detail::TcpTransition transition;
-      transition.kind = detail::TcpTransitionKind::Attempt;
-      transition.ts_ns = ts_ns;
-      transition.connection =
-          make_connection(event, Protocol::Tcp, TcpState::SynSent, attribution);
-      out.push_back(detail::BackendRecord{std::move(transition)});
-
+    case NetworkTaskOpcode::ConnectionEstablished: {
+      // Manifest opcode 12 "Connection attempted" is the client-side
+      // established signal under Variant A (design.md Decision 2): it fires
+      // after the 3-way handshake completes and opens the lifecycle.
       const ConnectionKey key = make_key(event);
       auto found = entries_.find(key);
       if (found == entries_.end()) {
         evict_one_for_capacity();
         Entry entry;
-        entry.established_reported = false;
+        entry.established_reported = true;
         entry.closed = false;
-        entry.attempt_qpc = qpc;
+        entry.established_qpc = qpc;
         entry.ordering_qpc = qpc;
         entry.attribution = attribution;
         entries_.emplace(key, std::move(entry));
       } else {
         Entry& entry = found->second;
-        // Fresh lifecycle: the entry is not evicted, only reset. The attempt-
-        // time attribution is refreshed to this attempt's attribution.
-        entry.established_reported = false;
+        if (entry.established_reported) {
+          return;  // repeated establishment in the same lifecycle: swallowed
+        }
+        // Close reset established_reported: a fresh connection after the old
+        // one closed re-reports Established and refreshes the entry.
+        entry.established_reported = true;
         entry.closed = false;
-        entry.attempt_qpc = qpc;
+        entry.established_qpc = qpc;
         entry.ordering_qpc = qpc;
         entry.attribution = attribution;
       }
-      break;
-    }
-    case NetworkTaskOpcode::ConnectionAccepted: {
-      auto found = entries_.find(make_key(event));
-      if (found == entries_.end()) {
-        return;  // inbound / foreign accept: no attempt annotation, dropped
-      }
-      Entry& entry = found->second;
-      // Attempt-annotated outbound only: an open lifecycle, an attempt not
-      // after this accept, and no establishment already reported in this
-      // lifecycle. Out-of-order QPC (attempt timestamp later than the accept)
-      // is treated as not preceded.
-      if (entry.closed || entry.established_reported || qpc < entry.attempt_qpc) {
-        return;
-      }
-      entry.established_reported = true;
-      entry.ordering_qpc = qpc;
 
       detail::TcpTransition transition;
       transition.kind = detail::TcpTransitionKind::Established;
@@ -144,12 +119,14 @@ void ConnectionStateMachine::handle(
     }
     case NetworkTaskOpcode::DisconnectIssued: {
       // Close is always reported, even after a prior close (no dedup flag).
-      // The entry is marked closed but retained, so duplicate closes still
-      // find it; an untracked tuple is still emitted (Decision 4's never-drop
-      // fallback supplies its attribution).
+      // The entry is marked closed (resetting established_reported so a later
+      // 12 on the tuple re-reports Established) but retained, so duplicate
+      // closes still find it; an untracked tuple is still emitted (Decision
+      // 4's never-drop fallback supplies its attribution).
       auto found = entries_.find(make_key(event));
       if (found != entries_.end()) {
         found->second.closed = true;
+        found->second.established_reported = false;
         found->second.ordering_qpc = qpc;
       }
 
@@ -179,14 +156,14 @@ void ConnectionStateMachine::handle(
   }
 }
 
-std::optional<ProcessAttribution> ConnectionStateMachine::attempt_attribution_for(
+std::optional<ProcessAttribution> ConnectionStateMachine::established_attribution_for(
     const Endpoint& local, const Endpoint& remote) const {
   const Entry* best = nullptr;
   for (const auto& [key, entry] : entries_) {
     if (!same_endpoint(key.local, local) || !same_endpoint(key.remote, remote)) {
       continue;
     }
-    if (best == nullptr || entry.attempt_qpc >= best->attempt_qpc) {
+    if (best == nullptr || entry.established_qpc >= best->established_qpc) {
       best = &entry;
     }
   }
@@ -210,8 +187,7 @@ void ConnectionStateMachine::evict_one_for_capacity() {
   std::uint64_t victim_ordering = 0;
   for (Table::iterator it = entries_.begin(); it != entries_.end(); ++it) {
     const Entry& entry = it->second;
-    const int priority =
-        eviction_priority(entry.closed, entry.established_reported);
+    const int priority = eviction_priority(entry.closed);
     if (victim == entries_.end() || priority < victim_priority ||
         (priority == victim_priority && entry.ordering_qpc < victim_ordering)) {
       victim = it;
@@ -225,8 +201,6 @@ void ConnectionStateMachine::evict_one_for_capacity() {
 
   if (victim_priority == 0) {
     ++counters_.evicted_closed;
-  } else if (victim_priority == 1) {
-    ++counters_.evicted_never_established;
   } else {
     ++counters_.evicted_active;
   }

@@ -182,20 +182,20 @@ void EtwStreamSource::on_events_lost(std::uint64_t delta) {
   }
   {
     std::lock_guard<std::mutex> lock(pipeline_mutex_);
-    pipeline_.on_events_lost();  // flush the attempt table (Decision 3)
+    pipeline_.on_events_lost();  // flush the connection table (Decision 3)
   }
   // One record per non-zero delta, outside the lock (design.md Decision 12:
   // the sink is never invoked under a library lock).
   SYNSIGHT_TRACE(diagnostics_, DiagnosticsSeverity::Warn, "windows10",
                  "EtwStreamSource::on_events_lost",
                  "dropped_os_buffer: ETW reported " + std::to_string(delta) +
-                     " lost events; attempt table flushed");
+                     " lost events; connection table flushed");
 }
 
 void EtwStreamSource::on_decode_failure(const EventLayoutPlanKey& key) {
   // One count per failing event: a persistent TDH failure ramps the backend's
   // dropped_os_buffer() counter (SS-9). No pipeline access: unlike
-  // on_events_lost this path never flushes the attempt table.
+  // on_events_lost this path never flushes the connection table.
   if (dropped_total_ != nullptr) {
     dropped_total_->fetch_add(1, std::memory_order_relaxed);
   }

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Task 2.1: the connection state machine, unit-tested with injected records:
-// full lifecycle, failed attempt, repeated establish swallowed, reconnect
-// resets the lifecycle, duplicate close still reported, unattempted accept
-// dropped, data events consumed, UDP sends one record per event, EventsLost
-// flush and the three-tier bounded-table eviction order with its counters.
+// Task 2.1: the connection state machine, unit-tested with injected records
+// (Variant A, design.md Decisions 2/3): full lifecycle (12 -> Established, 13
+// -> Close), failed connect (no 12, no entry), repeated establish swallowed,
+// close-reset re-establishment, reconnect shape, duplicate close still
+// reported, family as part of the key, data events consumed, UDP sends one
+// record per event, EventsLost flush and rebuild, and the two-tier bounded-
+// table eviction order with its counters.
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -102,64 +104,66 @@ void test_full_lifecycle() {
   const ProcessAttribution attr =
       resolved_attr(1234, 7'000'000'000ULL, "\\Device\\HarddiskVolume3\\curl.exe");
 
+  // Variant A: opcode 12 is the client-side established signal and opens the
+  // lifecycle; there is no attempt step.
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 1234, local, remote),
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 1234, local,
+                       remote),
              100, 1000, attr, out) == 1);
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 1234, local, remote),
-             200, 1100, attr, out) == 1);
   CHECK(emit(machine,
              tcp_event(NetworkTaskOpcode::DisconnectIssued, 1234, local, remote),
              300, 1200, attr, out) == 1);
-  CHECK(out.size() == 3);
+  CHECK(out.size() == 2);
 
-  const TcpTransition& attempt = as_tcp(out[0]);
-  CHECK(attempt.kind == TcpTransitionKind::Attempt);
-  CHECK(attempt.ts_ns == 1000);
-  CHECK(attempt.connection.tcp_state == TcpState::SynSent);
-  CHECK(attempt.connection.protocol == Protocol::Tcp);
-  CHECK(attempt.connection.local.port == 40000);
-  CHECK(attempt.connection.remote.port == 443);
-  CHECK(test_util::same_endpoint(attempt.connection.local, local));
-  CHECK(test_util::same_endpoint(attempt.connection.remote, remote));
-  CHECK(attempt.connection.process.instance.pid == 1234);
-  CHECK(attempt.connection.process.instance.start_time_ns == 7'000'000'000ULL);
-  CHECK(attempt.connection.process.exe_path == "\\Device\\HarddiskVolume3\\curl.exe");
-  CHECK(attempt.connection.process.short_name == "curl.exe");
-  CHECK(attempt.connection.completeness == Completeness::Complete);
-
-  const TcpTransition& established = as_tcp(out[1]);
+  const TcpTransition& established = as_tcp(out[0]);
   CHECK(established.kind == TcpTransitionKind::Established);
-  CHECK(established.ts_ns == 1100);
+  CHECK(established.ts_ns == 1000);
   CHECK(established.connection.tcp_state == TcpState::Established);
+  CHECK(established.connection.protocol == Protocol::Tcp);
+  CHECK(established.connection.local.port == 40000);
+  CHECK(established.connection.remote.port == 443);
+  CHECK(test_util::same_endpoint(established.connection.local, local));
+  CHECK(test_util::same_endpoint(established.connection.remote, remote));
+  CHECK(established.connection.process.instance.pid == 1234);
+  CHECK(established.connection.process.instance.start_time_ns == 7'000'000'000ULL);
+  CHECK(established.connection.process.exe_path ==
+        "\\Device\\HarddiskVolume3\\curl.exe");
+  CHECK(established.connection.process.short_name == "curl.exe");
+  CHECK(established.connection.completeness == Completeness::Complete);
 
-  const TcpTransition& close = as_tcp(out[2]);
+  const TcpTransition& close = as_tcp(out[1]);
   CHECK(close.kind == TcpTransitionKind::Close);
   CHECK(close.ts_ns == 1200);
   CHECK(close.connection.tcp_state == TcpState::Closed);
+  // The entry is retained across close (duplicate closes still find it).
   CHECK(machine.entry_count() == 1);
 }
 
-void test_failed_attempt() {
+void test_failed_connect_no_entry() {
   ConnectionStateMachine machine;
   std::vector<BackendRecord> out;
   const Endpoint local = make_endpoint(local_v4, 40001);
   const Endpoint remote = make_endpoint(remote_v4, 81);
   const ProcessAttribution attr = resolved_attr(42, 1000, "app.exe");
 
-  // A failed attempt is reported as the attempt and nothing follows: no
-  // accept arrives, and consumed data events produce no records either.
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 42, local, remote),
-             10, 10, attr, out) == 1);
+  // A failed connect emits no opcode 12 (Decision 2, Variant A): no entry is
+  // created and data-path events produce no record.
   CHECK(emit(machine,
              tcp_event(NetworkTaskOpcode::DataSent, 42, local, remote),
-             20, 20, attr, out) == 0);
+             10, 10, attr, out) == 0);
   CHECK(emit(machine,
              tcp_event(NetworkTaskOpcode::DataReceived, 42, local, remote),
-             30, 30, attr, out) == 0);
+             20, 20, attr, out) == 0);
+  CHECK(machine.entry_count() == 0);
+  CHECK(out.empty());
+
+  // An untracked close is still emitted (never-drop).
+  CHECK(emit(machine,
+             tcp_event(NetworkTaskOpcode::DisconnectIssued, 42, local, remote),
+             30, 30, attr, out) == 1);
   CHECK(out.size() == 1);
-  CHECK(as_tcp(out[0]).kind == TcpTransitionKind::Attempt);
+  CHECK(as_tcp(out[0]).kind == TcpTransitionKind::Close);
+  CHECK(machine.entry_count() == 0);
 }
 
 void test_repeated_establish_swallowed() {
@@ -170,66 +174,92 @@ void test_repeated_establish_swallowed() {
   const ProcessAttribution attr = resolved_attr(7, 1000, "app.exe");
 
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 7, local, remote),
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 7, local, remote),
              100, 100, attr, out) == 1);
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 7, local, remote),
-             200, 200, attr, out) == 1);
-  // A second accept with no intervening attempt: repeated establishment is
+  // A second 12 with no intervening close: repeated establishment is
   // swallowed.
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 7, local, remote),
-             300, 300, attr, out) == 0);
-  CHECK(out.size() == 2);
-  CHECK(as_tcp(out[1]).kind == TcpTransitionKind::Established);
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 7, local, remote),
+             200, 200, attr, out) == 0);
+  CHECK(out.size() == 1);
+  CHECK(as_tcp(out[0]).kind == TcpTransitionKind::Established);
 }
 
-void test_reconnect_resets_lifecycle() {
+void test_close_resets_establishment() {
   ConnectionStateMachine machine;
   std::vector<BackendRecord> out;
   const Endpoint local = make_endpoint(local_v4, 40003);
   const Endpoint remote = make_endpoint(remote_v4, 443);
-  const ProcessAttribution attr = resolved_attr(8, 1000, "app.exe");
+  const ProcessAttribution attr = resolved_attr(7, 1000, "app.exe");
+  const ProcessAttribution refreshed = resolved_attr(7, 2000, "fresh.exe");
 
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 8, local, remote),
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 7, local, remote),
              100, 100, attr, out) == 1);
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 8, local, remote),
+             tcp_event(NetworkTaskOpcode::DisconnectIssued, 7, local, remote),
              200, 200, attr, out) == 1);
+  // The close reset established_reported: a fresh 12 after the close
+  // re-reports Established and refreshes the stored attribution.
+  CHECK(emit(machine,
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 7, local, remote),
+             300, 300, refreshed, out) == 1);
+  CHECK(out.size() == 3);
+  CHECK(as_tcp(out[0]).kind == TcpTransitionKind::Established);
+  CHECK(as_tcp(out[1]).kind == TcpTransitionKind::Close);
+  CHECK(as_tcp(out[2]).kind == TcpTransitionKind::Established);
+  CHECK(as_tcp(out[2]).connection.tcp_state == TcpState::Established);
+  CHECK(as_tcp(out[2]).connection.process.short_name == "fresh.exe");
+  const auto tracked = machine.established_attribution_for(local, remote);
+  CHECK(tracked.has_value());
+  CHECK(tracked->process.short_name == "fresh.exe");
+}
+
+void test_reconnect_reopens_lifecycle() {
+  ConnectionStateMachine machine;
+  std::vector<BackendRecord> out;
+  const Endpoint local = make_endpoint(local_v4, 40004);
+  const Endpoint remote = make_endpoint(remote_v4, 443);
+  const ProcessAttribution attr = resolved_attr(8, 1000, "app.exe");
+
+  // Reconnect shape (Variant A): a retry after the previous lifecycle closed
+  // arrives as a fresh ConnectionEstablished (12) — there is no
+  // ReconnectAttempted member, and opcode 16 is consumed with no record
+  // (untested here per design.md's opcode-16 note).
+  CHECK(emit(machine,
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 8, local, remote),
+             100, 100, attr, out) == 1);
   CHECK(emit(machine,
              tcp_event(NetworkTaskOpcode::DisconnectIssued, 8, local, remote),
+             200, 200, attr, out) == 1);
+  CHECK(emit(machine,
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 8, local, remote),
              300, 300, attr, out) == 1);
-  // Every reconnect is reported as a further Attempt; the lifecycle reopens.
+  // The re-opened lifecycle dedups its own repeated establishment.
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 8, local, remote),
-             400, 400, attr, out) == 1);
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 8, local, remote),
+             400, 400, attr, out) == 0);
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 8, local, remote),
+             tcp_event(NetworkTaskOpcode::DisconnectIssued, 8, local, remote),
              500, 500, attr, out) == 1);
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 8, local, remote),
-             600, 600, attr, out) == 1);
 
-  CHECK(out.size() == 6);
-  CHECK(as_tcp(out[0]).kind == TcpTransitionKind::Attempt);
-  CHECK(as_tcp(out[1]).kind == TcpTransitionKind::Established);
-  CHECK(as_tcp(out[2]).kind == TcpTransitionKind::Close);
-  CHECK(as_tcp(out[3]).kind == TcpTransitionKind::Attempt);
-  CHECK(as_tcp(out[4]).kind == TcpTransitionKind::Attempt);
-  CHECK(as_tcp(out[5]).kind == TcpTransitionKind::Established);
-  CHECK(as_tcp(out[5]).connection.tcp_state == TcpState::Established);
+  CHECK(out.size() == 4);
+  CHECK(as_tcp(out[0]).kind == TcpTransitionKind::Established);
+  CHECK(as_tcp(out[1]).kind == TcpTransitionKind::Close);
+  CHECK(as_tcp(out[2]).kind == TcpTransitionKind::Established);
+  CHECK(as_tcp(out[2]).connection.tcp_state == TcpState::Established);
+  CHECK(as_tcp(out[3]).kind == TcpTransitionKind::Close);
 }
 
 void test_duplicate_close_still_reported() {
   ConnectionStateMachine machine;
   std::vector<BackendRecord> out;
-  const Endpoint local = make_endpoint(local_v4, 40004);
+  const Endpoint local = make_endpoint(local_v4, 40005);
   const Endpoint remote = make_endpoint(remote_v4, 443);
   const ProcessAttribution attr = resolved_attr(9, 1000, "app.exe");
 
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 9, local, remote),
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 9, local, remote),
              100, 100, attr, out) == 1);
   CHECK(emit(machine,
              tcp_event(NetworkTaskOpcode::DisconnectIssued, 9, local, remote),
@@ -240,87 +270,52 @@ void test_duplicate_close_still_reported() {
              tcp_event(NetworkTaskOpcode::DisconnectIssued, 9, local, remote),
              300, 300, attr, out) == 1);
   CHECK(out.size() == 3);
+  CHECK(as_tcp(out[0]).kind == TcpTransitionKind::Established);
   CHECK(as_tcp(out[1]).kind == TcpTransitionKind::Close);
   CHECK(as_tcp(out[2]).kind == TcpTransitionKind::Close);
 }
 
-void test_accept_before_attempt_dropped() {
+void test_family_is_part_of_key() {
   ConnectionStateMachine machine;
   std::vector<BackendRecord> out;
-  const Endpoint local = make_endpoint(local_v4, 40010);
+  const Endpoint local = make_endpoint(local_v4, 40006);
   const Endpoint remote = make_endpoint(remote_v4, 443);
-  const ProcessAttribution attr = resolved_attr(15, 1000, "app.exe");
-
-  // An accept stamped before the stored attempt does not satisfy "the most
-  // recent Attempt precedes it": zero records, and no state change.
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 15, local, remote),
-             1000, 1000, attr, out) == 1);
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 15, local, remote),
-             999, 999, attr, out) == 0);
-  CHECK(out.size() == 1);
-  // The rejected accept left established_reported false: a later accept at
-  // the attempt's own QPC establishes normally.
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 15, local, remote),
-             1000, 1000, attr, out) == 1);
-  CHECK(out.size() == 2);
-  CHECK(as_tcp(out[1]).kind == TcpTransitionKind::Established);
-}
-
-void test_unattempted_accept_dropped() {
-  ConnectionStateMachine machine;
-  std::vector<BackendRecord> out;
-  const Endpoint local = make_endpoint(local_v4, 40005);
-  const Endpoint remote = make_endpoint(remote_v4, 443);
-  const ProcessAttribution attr = resolved_attr(10, 1000, "app.exe");
-
-  // Inbound / foreign accept on a fresh table: no record at all.
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 10, local, remote),
-             100, 100, attr, out) == 0);
-  CHECK(out.empty());
-
-  // Accept with a different PID than the attempt is not annotated either.
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 10, local, remote),
-             110, 110, attr, out) == 1);
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 11, local, remote),
-             120, 120, attr, out) == 0);
-
-  // An accept after close is dropped (the lifecycle is closed).
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::DisconnectIssued, 10, local, remote),
-             130, 130, attr, out) == 1);
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 10, local, remote),
-             140, 140, attr, out) == 0);
-  CHECK(out.size() == 2);
-
   // A v4-mapped-v6 address is its own key: it does not match the IPv4 tuple.
   const Endpoint mapped_local =
       make_endpoint(test_util::ipv4_mapped(10, 0, 0, 5), 40006);
   const Endpoint mapped_remote =
       make_endpoint(test_util::ipv4_mapped(93, 184, 216, 34), 443);
+  const ProcessAttribution attr = resolved_attr(12, 1000, "app.exe");
+
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 12, local, remote),
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 12, local,
+                       remote),
              200, 200, attr, out) == 1);
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 12, mapped_local,
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 12, mapped_local,
                        mapped_remote),
-             210, 210, attr, out) == 0);
+             210, 210, attr, out) == 1);
+  CHECK(machine.entry_count() == 2);
+
+  // A close on the v4 tuple matches only the v4 entry: the v4-mapped entry
+  // stays active (a repeated 12 on it is still swallowed), while the v4
+  // entry's close reset its flag (a fresh 12 re-reports Established).
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 12, mapped_local,
-                       mapped_remote),
+             tcp_event(NetworkTaskOpcode::DisconnectIssued, 12, local, remote),
              220, 220, attr, out) == 1);
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 12, mapped_local,
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 12, mapped_local,
                        mapped_remote),
-             230, 230, attr, out) == 1);
-  CHECK(out.back().index() == 0);
-  CHECK(as_tcp(out.back()).kind == TcpTransitionKind::Established);
+             230, 230, attr, out) == 0);
+  CHECK(emit(machine,
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 12, local,
+                       remote),
+             240, 240, attr, out) == 1);
+  CHECK(out.size() == 4);
+  CHECK(as_tcp(out[0]).kind == TcpTransitionKind::Established);
+  CHECK(as_tcp(out[1]).kind == TcpTransitionKind::Established);
+  CHECK(as_tcp(out[2]).kind == TcpTransitionKind::Close);
+  CHECK(as_tcp(out[3]).kind == TcpTransitionKind::Established);
 }
 
 void test_data_and_udp_receive_consumed() {
@@ -391,25 +386,29 @@ void test_events_lost_flush() {
   const ProcessAttribution attr = resolved_attr(14, 1000, "app.exe");
 
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 14, local, remote),
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 14, local,
+                       remote),
              100, 100, attr, out) == 1);
   CHECK(machine.entry_count() == 1);
   machine.on_events_lost();
   CHECK(machine.entry_count() == 0);
-  // An accept after a loss must not be annotated by a pre-loss attempt.
+  // A post-loss 12 rebuilds the entry and re-reports Established (the flag
+  // state was flushed).
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 14, local, remote),
-             200, 200, attr, out) == 0);
-  // A post-loss attempt re-annotates the tuple.
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 14, local,
+                       remote),
+             200, 200, attr, out) == 1);
+  CHECK(machine.entry_count() == 1);
+  // A post-loss close on an untracked tuple still emits (never-drop).
+  const Endpoint other_local = make_endpoint(local_v4, 40011);
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 14, local, remote),
-             300, 300, attr, out) == 1);
-  CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAccepted, 14, local, remote),
-             400, 400, attr, out) == 1);
+             tcp_event(NetworkTaskOpcode::DisconnectIssued, 14, other_local,
+                       remote),
+             250, 250, attr, out) == 1);
   CHECK(out.size() == 3);
-  CHECK(as_tcp(out[1]).kind == TcpTransitionKind::Attempt);
-  CHECK(as_tcp(out[2]).kind == TcpTransitionKind::Established);
+  CHECK(as_tcp(out[0]).kind == TcpTransitionKind::Established);
+  CHECK(as_tcp(out[1]).kind == TcpTransitionKind::Established);
+  CHECK(as_tcp(out[2]).kind == TcpTransitionKind::Close);
 }
 
 void test_eviction_order_and_counters() {
@@ -424,8 +423,8 @@ void test_eviction_order_and_counters() {
     return tcp_event(opcode, 4242, make_endpoint(local_v4, local_port), remote);
   };
   auto lookup = [&](std::uint16_t local_port) {
-    return machine.attempt_attribution_for(make_endpoint(local_v4, local_port),
-                                           remote);
+    return machine.established_attribution_for(
+        make_endpoint(local_v4, local_port), remote);
   };
   auto emit_quiet = [&](const NetworkTaskEvent& event, std::uint64_t qpc) {
     const std::size_t before = out.size();
@@ -433,76 +432,67 @@ void test_eviction_order_and_counters() {
     return out.size() - before;
   };
 
-  // Never-established entries, older timestamps than the closed ones so the
-  // category priority is observable independently of age.
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAttempted, 3), 10) == 1);
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAttempted, 4), 11) == 1);
-  // Closed entries (attempt + close; ordering timestamp = the close's QPC).
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAttempted, 1), 20) == 1);
+  // Two closed entries (12 + 13; ordering timestamp = the close's QPC), newer
+  // than the two active entries below so the tier priority is observable
+  // independently of age.
+  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionEstablished, 1), 20) == 1);
   CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::DisconnectIssued, 1), 30) == 1);
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAttempted, 2), 21) == 1);
+  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionEstablished, 2), 21) == 1);
   CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::DisconnectIssued, 2), 31) == 1);
+  // Two active entries (12 only), older than the closed ones (10/11 vs 30/31).
+  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionEstablished, 3), 10) == 1);
+  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionEstablished, 4), 11) == 1);
 
-  // Fill the remaining capacity with active (attempt + established) entries,
-  // ports 5..16 384, increasing ordering timestamps starting at 1001.
+  // Fill the remaining capacity with active entries (12 only), ports 5..16 384,
+  // increasing ordering timestamps starting at 1000.
   const std::size_t fillers = ConnectionStateMachine::capacity - 4;
   for (std::size_t i = 0; i < fillers; ++i) {
     const auto port = static_cast<std::uint16_t>(5 + i);
-    const std::uint64_t t = 1000 + 2 * i;
-    CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAttempted, port), t) == 1);
-    CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAccepted, port), t + 1) == 1);
+    const std::uint64_t t = 1000 + i;
+    CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionEstablished, port), t) == 1);
   }
   out.clear();
   CHECK(machine.entry_count() == ConnectionStateMachine::capacity);
   CHECK(machine.eviction_counters().evicted_closed == 0);
-  CHECK(machine.eviction_counters().evicted_never_established == 0);
   CHECK(machine.eviction_counters().evicted_active == 0);
 
-  // 1) Closed entries are evicted first, oldest first — even though the
-  // never-established entries are older (10/11 vs 30/31).
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAttempted, 20001), 90000) == 1);
+  // 1) Closed entries are evicted first, oldest first — even though the active
+  // entries 3/4 are older (10/11 vs 30/31).
+  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionEstablished, 20001), 90000) == 1);
   CHECK(machine.eviction_counters().evicted_closed == 1);
-  CHECK(machine.eviction_counters().evicted_never_established == 0);
   CHECK(machine.eviction_counters().evicted_active == 0);
   CHECK(!lookup(1).has_value());
   CHECK(lookup(2).has_value());
   CHECK(machine.entry_count() == ConnectionStateMachine::capacity);
-  // Accept turns the inserted attempt active before the next eviction.
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAccepted, 20001), 90001) == 1);
 
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAttempted, 20002), 90002) == 1);
+  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionEstablished, 20002), 90001) == 1);
   CHECK(machine.eviction_counters().evicted_closed == 2);
+  CHECK(machine.eviction_counters().evicted_active == 0);
   CHECK(!lookup(2).has_value());
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAccepted, 20002), 90003) == 1);
 
-  // 2) Then never-established entries, oldest first.
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAttempted, 20003), 90004) == 1);
-  CHECK(machine.eviction_counters().evicted_never_established == 1);
-  CHECK(!lookup(3).has_value());
-  // The evicted tuple's accept has no entry any more: dropped.
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAccepted, 3), 90005) == 0);
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAccepted, 20003), 90006) == 1);
-
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAttempted, 20004), 90007) == 1);
-  CHECK(machine.eviction_counters().evicted_never_established == 2);
-  CHECK(!lookup(4).has_value());
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAccepted, 20004), 90008) == 1);
-
-  // 3) Finally the oldest active entries. With no closed and no never-
-  // established entries left, the oldest active entry is filler port 5
-  // (ordering 1001).
-  CHECK(lookup(5).has_value());
-  CHECK(lookup(6).has_value());
-  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionAttempted, 20005), 90009) == 1);
+  // 2) No closed entries left: the oldest active entries go next, starting
+  // with port 3 (ordering 10), then port 4 (ordering 11), then the oldest
+  // filler (port 5, ordering 1000).
+  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionEstablished, 20003), 90002) == 1);
   CHECK(machine.eviction_counters().evicted_active == 1);
   CHECK(machine.eviction_counters().evicted_closed == 2);
-  CHECK(machine.eviction_counters().evicted_never_established == 2);
+  CHECK(!lookup(3).has_value());
+  CHECK(lookup(4).has_value());
+
+  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionEstablished, 20004), 90003) == 1);
+  CHECK(machine.eviction_counters().evicted_active == 2);
+  CHECK(!lookup(4).has_value());
+  CHECK(lookup(5).has_value());
+
+  CHECK(emit_quiet(tuple_event(NetworkTaskOpcode::ConnectionEstablished, 20005), 90004) == 1);
+  CHECK(machine.eviction_counters().evicted_active == 3);
+  CHECK(machine.eviction_counters().evicted_closed == 2);
   CHECK(!lookup(5).has_value());
   CHECK(lookup(6).has_value());
   CHECK(machine.entry_count() == ConnectionStateMachine::capacity);
 }
 
-void test_attempt_attribution_lookup() {
+void test_established_attribution_lookup() {
   ConnectionStateMachine machine;
   std::vector<BackendRecord> out;
   const Endpoint local = make_endpoint(local_v4, 40009);
@@ -511,11 +501,11 @@ void test_attempt_attribution_lookup() {
       resolved_attr(78, 5'000'000'000ULL, "\\Device\\HarddiskVolume1\\app.exe");
 
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 78, local, remote),
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 78, local, remote),
              100, 100, first_attr, out) == 1);
-  // The stored attempt-time attribution is readable by the four-tuple even
+  // The stored established-time attribution is readable by the four-tuple even
   // for a lookup with a different PID (socket-outlives-process fallback).
-  const auto tracked = machine.attempt_attribution_for(local, remote);
+  const auto tracked = machine.established_attribution_for(local, remote);
   CHECK(tracked.has_value());
   CHECK(tracked->resolved);
   CHECK(tracked->process.instance.pid == 78);
@@ -523,16 +513,16 @@ void test_attempt_attribution_lookup() {
   CHECK(tracked->process.exe_path == "\\Device\\HarddiskVolume1\\app.exe");
   CHECK(tracked->process.short_name == "app.exe");
 
-  // PID reuse of a tuple: a second attempt with a different PID on the same
-  // four-tuple; the later attempt's attribution wins. The second PID (77) is
+  // PID reuse of a tuple: a second establish with a different PID on the same
+  // four-tuple; the later establish's attribution wins. The second PID (77) is
   // smaller than the first (78), so map iteration order (PID ascending) does
   // not coincide with latest-QPC order: only the QPC tie-break yields 77.
   const ProcessAttribution second_attr =
       resolved_attr(77, 6'000'000'000ULL, "\\Device\\HarddiskVolume1\\next.exe");
   CHECK(emit(machine,
-             tcp_event(NetworkTaskOpcode::ConnectionAttempted, 77, local, remote),
+             tcp_event(NetworkTaskOpcode::ConnectionEstablished, 77, local, remote),
              200, 200, second_attr, out) == 1);
-  const auto latest = machine.attempt_attribution_for(local, remote);
+  const auto latest = machine.established_attribution_for(local, remote);
   CHECK(latest.has_value());
   CHECK(latest->resolved);
   CHECK(latest->process.instance.pid == 77);
@@ -541,7 +531,7 @@ void test_attempt_attribution_lookup() {
   CHECK(latest->process.short_name == "next.exe");
 
   CHECK(!machine
-             .attempt_attribution_for(make_endpoint(local_v4, 40010), remote)
+             .established_attribution_for(make_endpoint(local_v4, 40010), remote)
              .has_value());
 }
 
@@ -559,17 +549,17 @@ void test_unattributed_attribution_shape() {
 
 int main() {
   test_full_lifecycle();
-  test_failed_attempt();
+  test_failed_connect_no_entry();
   test_repeated_establish_swallowed();
-  test_reconnect_resets_lifecycle();
+  test_close_resets_establishment();
+  test_reconnect_reopens_lifecycle();
   test_duplicate_close_still_reported();
-  test_accept_before_attempt_dropped();
-  test_unattempted_accept_dropped();
+  test_family_is_part_of_key();
   test_data_and_udp_receive_consumed();
   test_udp_send_one_record_per_event();
   test_events_lost_flush();
   test_eviction_order_and_counters();
-  test_attempt_attribution_lookup();
+  test_established_attribution_lookup();
   test_unattributed_attribution_shape();
   return 0;
 }

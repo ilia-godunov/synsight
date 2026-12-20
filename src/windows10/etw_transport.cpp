@@ -496,8 +496,8 @@ void EtwTransport::handle_event_record(const void* event_record) {
 
   // EventsLost (design.md Decision 3): the consumer's logfile carries the
   // session's cumulative lost count. Report the delta BEFORE ingesting this
-  // record: a post-loss attempt in hand must survive the flush, and a
-  // post-loss accept must not be annotated by a pre-loss attempt.
+  // record: a post-loss lifecycle signal (12/13) in hand must survive the
+  // flush and rebuild its entry after the loss.
   auto* logfile = static_cast<EVENT_TRACE_LOGFILEW*>(logfile_);
   if (logfile != nullptr) {
     const ULONG lost = logfile->EventsLost;
@@ -555,8 +555,9 @@ void EtwTransport::handle_event_record(const void* event_record) {
   }
   if (same_guid(header.ProviderId, kernel_network_provider_guid)) {
     // Kernel-Network: the EventId selects the family and opcode (Decision 3's
-    // map); an EventId outside the map is consumed with no plan compile and no
-    // record.
+    // map); an EventId classified with no opcode (including 15/31 accept-side
+    // and 16/32 reconnect, as well as 14/17/18/30/34/49) is consumed with no
+    // plan compile and no record.
     const std::uint16_t event_id = header.EventDescriptor.Id;
     const std::optional<NetworkEventClassification> classification =
         classify_network_event(event_id);

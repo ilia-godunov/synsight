@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Task 1.1 (rewritten on the TDH-schema-compiled EventLayoutPlan model,
-// design.md Decision 3): the platform-free payload parser executes plans
-// transcribed from the runtime TDH dump over the live Win10 22H2 raw-hex
-// UserData plus synthetic v6 / failure fixtures. Covers the corrected
-// EventId-keyed family/opcode map, field-name projection (PID, saddr/sport ->
-// local, daddr/dport -> remote, outbound convention), network-order ports and
-// addresses, v4-mapped-v6 canonical preservation, consumed-without-record
-// EventIds, malformed-plan projection and truncation.
+// design.md Decision 3; Variant A per Decision 2): the platform-free payload
+// parser executes plans transcribed from the runtime TDH dump over the live
+// Win10 22H2 raw-hex UserData plus synthetic v6 / failure fixtures. Covers the
+// corrected EventId-keyed family/opcode map (12/28 ConnectionEstablished;
+// 15/31 accept-side, consumed with no record; 16/32 consumed), field-name
+// projection (PID, saddr/sport -> local, daddr/dport -> remote, outbound
+// convention), network-order ports and addresses, v4-mapped-v6 canonical
+// preservation, consumed-without-record EventIds, malformed-plan projection
+// and truncation.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -282,27 +284,39 @@ void test_live_v4_network_fixtures() {
   check_ipv4(received.remote.address, 87, 82, 60, 2);
   CHECK(received.remote.port == 51413);
 
-  // Id=12: ConnectionAttempted, loopback, dport 49350, sport 13930.
-  const NetworkTaskEvent attempted =
+  // Id=12: ConnectionEstablished (manifest "Connection attempted"), loopback,
+  // dport 49350, sport 13930.
+  const NetworkTaskEvent established =
       decode_and_check_full(12, etw_fixtures::network_id_12);
-  CHECK(attempted.opcode == NetworkTaskOpcode::ConnectionAttempted);
-  CHECK(attempted.protocol == Protocol::Tcp);
-  CHECK(attempted.pid == 21892);
-  check_ipv4(attempted.local.address, 127, 0, 0, 1);
-  CHECK(attempted.local.port == 13930);
-  check_ipv4(attempted.remote.address, 127, 0, 0, 1);
-  CHECK(attempted.remote.port == 49350);
+  CHECK(established.opcode == NetworkTaskOpcode::ConnectionEstablished);
+  CHECK(established.protocol == Protocol::Tcp);
+  CHECK(established.pid == 21892);
+  check_ipv4(established.local.address, 127, 0, 0, 1);
+  CHECK(established.local.port == 13930);
+  check_ipv4(established.remote.address, 127, 0, 0, 1);
+  CHECK(established.remote.port == 49350);
 
-  // Id=15: ConnectionAccepted, dport/sport swapped relative to the attempt.
-  const NetworkTaskEvent accepted =
-      decode_and_check_full(15, etw_fixtures::network_id_15);
-  CHECK(accepted.opcode == NetworkTaskOpcode::ConnectionAccepted);
-  CHECK(accepted.protocol == Protocol::Tcp);
-  CHECK(accepted.pid == 21892);
-  check_ipv4(accepted.local.address, 127, 0, 0, 1);
-  CHECK(accepted.local.port == 49350);
-  check_ipv4(accepted.remote.address, 127, 0, 0, 1);
-  CHECK(accepted.remote.port == 13930);
+  // Id=15 (Connection accepted) is accept-side only under Variant A: the plan
+  // executes and extracts the fields (dport/sport swapped relative to the
+  // established event), but the event is consumed with no record.
+  const EventLayoutPlan plan15 = etw_fixtures::network_plan_for(15);
+  const std::optional<DecodedPayload> decoded15 =
+      execute_event_layout_plan(plan15, byte_span(etw_fixtures::network_id_15));
+  CHECK(decoded15.has_value());
+  CHECK(decoded15->consumed_bytes == etw_fixtures::network_id_15.size());
+  CHECK(decoded15->uint_field("PID") == 21892);
+  CHECK(decoded15->uint_field("saddr") == 0x7f000001U);
+  CHECK(decoded15->uint_field("daddr") == 0x7f000001U);
+  CHECK(decoded15->uint_field("dport") == 13930);
+  CHECK(decoded15->uint_field("sport") == 49350);
+  CHECK(!decode_network_event(plan15, byte_span(etw_fixtures::network_id_15), 15)
+             .has_value());
+  const std::optional<NetworkEventClassification> classification15 =
+      classify_network_event(15);
+  CHECK(classification15.has_value());
+  CHECK(classification15->family == AddressFamily::Ipv4);
+  CHECK(classification15->protocol == Protocol::Tcp);
+  CHECK(!classification15->opcode.has_value());
 
   // Id=13: DisconnectIssued.
   const NetworkTaskEvent disconnected =
@@ -407,19 +421,15 @@ void test_classification_map() {
       {10, AddressFamily::Ipv4, Protocol::Tcp, NetworkTaskOpcode::DataSent},
       {11, AddressFamily::Ipv4, Protocol::Tcp, NetworkTaskOpcode::DataReceived},
       {12, AddressFamily::Ipv4, Protocol::Tcp,
-       NetworkTaskOpcode::ConnectionAttempted},
+       NetworkTaskOpcode::ConnectionEstablished},
       {13, AddressFamily::Ipv4, Protocol::Tcp,
        NetworkTaskOpcode::DisconnectIssued},
-      {15, AddressFamily::Ipv4, Protocol::Tcp,
-       NetworkTaskOpcode::ConnectionAccepted},
       {26, AddressFamily::Ipv6, Protocol::Tcp, NetworkTaskOpcode::DataSent},
       {27, AddressFamily::Ipv6, Protocol::Tcp, NetworkTaskOpcode::DataReceived},
       {28, AddressFamily::Ipv6, Protocol::Tcp,
-       NetworkTaskOpcode::ConnectionAttempted},
+       NetworkTaskOpcode::ConnectionEstablished},
       {29, AddressFamily::Ipv6, Protocol::Tcp,
        NetworkTaskOpcode::DisconnectIssued},
-      {31, AddressFamily::Ipv6, Protocol::Tcp,
-       NetworkTaskOpcode::ConnectionAccepted},
       {42, AddressFamily::Ipv4, Protocol::Udp,
        NetworkTaskOpcode::UdpDataSent},
       {43, AddressFamily::Ipv4, Protocol::Udp,
@@ -446,10 +456,12 @@ void test_classification_map() {
   };
   const ConsumedCase consumed[] = {
       {14, AddressFamily::Ipv4, Protocol::Tcp},
+      {15, AddressFamily::Ipv4, Protocol::Tcp},
       {16, AddressFamily::Ipv4, Protocol::Tcp},
       {17, AddressFamily::Ipv4, Protocol::Tcp},
       {18, AddressFamily::Ipv4, Protocol::Tcp},
       {30, AddressFamily::Ipv6, Protocol::Tcp},
+      {31, AddressFamily::Ipv6, Protocol::Tcp},
       {32, AddressFamily::Ipv6, Protocol::Tcp},
       {34, AddressFamily::Ipv6, Protocol::Tcp},
       {49, AddressFamily::Ipv4, Protocol::Udp},
@@ -512,22 +524,37 @@ void test_synthetic_v6_fixtures() {
   check_ipv6(received.remote.address, v6_remote);
   CHECK(received.remote.port == dport);
 
-  // Id=28: v6 attempt (68 bytes) -> ConnectionAttempted.
+  // Id=28: v6 attempt template (68 bytes) -> ConnectionEstablished.
   const std::vector<std::uint8_t> attempt =
       make_v6_attempt_payload(pid, v6_remote, v6_local, dport, sport);
   CHECK(attempt.size() == 68);
-  const NetworkTaskEvent attempted = decode_and_check_full(28, attempt);
-  CHECK(attempted.opcode == NetworkTaskOpcode::ConnectionAttempted);
-  CHECK(attempted.protocol == Protocol::Tcp);
-  CHECK(attempted.pid == static_cast<std::int32_t>(pid));
-  check_ipv6(attempted.local.address, v6_local);
-  CHECK(attempted.local.port == sport);
-  check_ipv6(attempted.remote.address, v6_remote);
-  CHECK(attempted.remote.port == dport);
+  const NetworkTaskEvent established = decode_and_check_full(28, attempt);
+  CHECK(established.opcode == NetworkTaskOpcode::ConnectionEstablished);
+  CHECK(established.protocol == Protocol::Tcp);
+  CHECK(established.pid == static_cast<std::int32_t>(pid));
+  check_ipv6(established.local.address, v6_local);
+  CHECK(established.local.port == sport);
+  check_ipv6(established.remote.address, v6_remote);
+  CHECK(established.remote.port == dport);
 
-  // Id=31 (attempt template) -> ConnectionAccepted.
-  const NetworkTaskEvent accepted = decode_and_check_full(31, attempt);
-  CHECK(accepted.opcode == NetworkTaskOpcode::ConnectionAccepted);
+  // Id=31 (the same attempt template) is accept-side only (Variant A): the
+  // plan executes and extracts the fields, but decode yields nullopt and the
+  // classification has no opcode.
+  const EventLayoutPlan plan31 = etw_fixtures::network_plan_for(31);
+  const std::optional<DecodedPayload> decoded31 =
+      execute_event_layout_plan(plan31, byte_span(attempt));
+  CHECK(decoded31.has_value());
+  CHECK(decoded31->consumed_bytes == attempt.size());
+  CHECK(decoded31->uint_field("PID") == pid);
+  CHECK(decoded31->uint_field("dport") == dport);
+  CHECK(decoded31->uint_field("sport") == sport);
+  CHECK(!decode_network_event(plan31, byte_span(attempt), 31).has_value());
+  const std::optional<NetworkEventClassification> classification31 =
+      classify_network_event(31);
+  CHECK(classification31.has_value());
+  CHECK(classification31->family == AddressFamily::Ipv6);
+  CHECK(classification31->protocol == Protocol::Tcp);
+  CHECK(!classification31->opcode.has_value());
 
   // Id=29 (base template) -> DisconnectIssued.
   const NetworkTaskEvent disconnected = decode_and_check_full(29, base);
@@ -632,7 +659,7 @@ void test_truncated_network_payloads() {
   const Shape shapes[] = {
       {10, etw_fixtures::network_id_10},  // v4 datasent, 36 bytes
       {11, etw_fixtures::network_id_11},  // v4 base, 28 bytes
-      {12, etw_fixtures::network_id_12},  // v4 attempt, 44 bytes
+      {12, etw_fixtures::network_id_12},  // v4 established (attempt template), 44 bytes
       {17, make_failure_payload(6, 0x1234)},  // v4 failure, 4 bytes
       {26, make_v6_datasent_payload(1, v6_remote, v6_local, 443, 40000)},  // 60
       {27, make_v6_base_payload(1, v6_remote, v6_local, 443, 40000)},      // 52
