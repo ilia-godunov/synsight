@@ -214,11 +214,11 @@ probe is a warning, not a gate.
 When green, the job proves that the platform-free core, the pure IP Helper/ETW
 parsers and the CLI compile under MSVC, that the platform-independent
 hermetic tests pass, and that the CLI's Windows command contract holds at the
-runner's elevation. It does **not** prove live Win32 API behaviour — IP Helper
-table contents, token elevation, `OpenProcess` + `QueryFullProcessImageNameW`
-attribution, the exact unelevated table-class behaviour, and live ETW event
-content are verified on the owner's real Windows machines in task 4.3 of
-`windows-v2`.
+runner's elevation. It does **not** prove live Win32 API behaviour — IP Helper table contents,
+token elevation, `OpenProcess` + `QueryFullProcessImageNameW` attribution and
+the exact unelevated table-class behaviour were verified in windows-v1 task
+4.3; live ETW event content is verified in windows-v2 tasks 4.3/4.4 on the
+owner's real Windows machines.
 
 ### What works on Windows
 

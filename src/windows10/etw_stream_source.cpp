@@ -184,8 +184,8 @@ void EtwStreamSource::on_events_lost(std::uint64_t delta) {
     std::lock_guard<std::mutex> lock(pipeline_mutex_);
     pipeline_.on_events_lost();  // flush the connection table (Decision 3)
   }
-  // One record per non-zero delta, outside the lock (design.md Decision 12:
-  // the sink is never invoked under a library lock).
+  // One record per non-zero delta, outside the lock (the sink is never
+  // invoked under a library lock).
   SYNSIGHT_TRACE(diagnostics_, DiagnosticsSeverity::Warn, "windows10",
                  "EtwStreamSource::on_events_lost",
                  "dropped_os_buffer: ETW reported " + std::to_string(delta) +
@@ -341,7 +341,7 @@ void EtwStreamSource::close() {
   }
   pending_cv_.notify_all();
   // Outside close_mutex_: the teardown trace must not invoke the sink under a
-  // library lock (design.md Decision 12).
+  // library lock).
   SYNSIGHT_TRACE(diagnostics_, DiagnosticsSeverity::Info, "windows10",
                  "EtwStreamSource::close",
                  "session torn down: ETW session stopped, threads joined");

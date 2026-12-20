@@ -5,7 +5,7 @@
 // every src/*.cpp and the transport/parser dependencies do not compile on
 // this host without the Windows SDK. An empty TU passes the naming gate; the
 // definitions below compile only under MSVC on the Windows CI job, where
-// CMake selects this file under WIN32 (design.md Decision 7).
+// CMake selects this file under WIN32 (windows-v1 design.md Decision 7).
 #ifdef _WIN32
 
 #include "windows10_backend.hpp"
@@ -293,7 +293,7 @@ void Windows10Backend::stop_stream() {
   }
   if (stream != nullptr) {
     // Outside stream_mutex_: close() joins the ETW threads and traces; the
-    // sink must never be invoked under a library lock (design.md Decision 12).
+    // sink must never be invoked under a library lock).
     stream->close();
   }
 }

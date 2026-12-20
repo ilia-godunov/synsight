@@ -11,10 +11,12 @@ namespace synsight::windows10 {
 
 namespace {
 
-// PROVISIONAL — the provisional tombstone window in seconds (design.md
-// Decision 4: the conservative end of the spike's 5-15 s window, replaced by
-// the measured containment skew at slice 4, Decision 6/7). W in QPC ticks is
-// this times the injected frequency.
+// The tombstone window in seconds: W = 15 s, retained (windows-v2 design.md
+// Decision 4, the conservative end of the spike's 5-15 s window). Its
+// sufficiency is confirmed by the slice-4 containment measurement
+// (windows-v2 Decision 6: 200 short-lived processes, 400/400 events
+// attributed Complete, zero false attribution) — no point skew is measured.
+// W in QPC ticks is this times the injected frequency.
 constexpr std::uint64_t provisional_tombstone_window_seconds = 15ULL;
 
 }  // namespace

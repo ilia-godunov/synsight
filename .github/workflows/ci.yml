@@ -354,8 +354,8 @@ jobs:
           # elevated) and only asserts the refusal when the probe reports one.
           $LASTEXITCODE = 0
 
-      # Windows release artifacts (windows-v1 task 5.1, windows-v1 design.md Decision 7):
-      # v0.2.0 pre-release with synsight-cli.exe and synsight.lib, matching the
+      # Windows release artifacts (windows-v2 task 5.1, windows-v1 design.md Decision 7):
+      # v0.3.0 pre-release with synsight-cli.exe and synsight.lib, matching the
       # Release build recipe in scripts/build-release.sh. The Debug hermetic
       # gate and CLI smoke steps above have already run; this reconfigures the
       # same build/ tree to Release (Ninja is single-config, so the Debug

@@ -8,7 +8,7 @@ flows owned by processes, as a point-in-time snapshot and as a live event stream
 `synsight-cli` is a diagnostic front end used to exercise and measure it.
 
 Linux is the full implementation target: snapshot plus the live event stream.
-Windows 10 (version 1809+) carries the point-in-time snapshot backend via the
+Windows 10 1809+ / Server 2019+ (build 17763) carries the point-in-time snapshot backend via the
 IP Helper API plus the `windows-v2` ETW event stream for elevated processes:
 `check` and `snapshot` work at either elevation, an elevated `monitor` or
 `sync` runs the stream, and an unelevated `monitor` / `sync` exits 3 with a

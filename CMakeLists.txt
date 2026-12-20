@@ -132,9 +132,8 @@ target_link_libraries(synsight PUBLIC Threads::Threads)
 # (PowerSettingRegisterNotification for the resume re-anchor, windows-v2
 # design.md Decision 1 refinement 2): Windows system libraries, no third-party
 # dependency.
-# DEVIATION from the task-3.4 text ("advapi32 linked"): the resume re-anchor
-# the design names — PowerSettingRegisterNotification — lives in
-# PowrProf.dll, so powrprof is linked alongside advapi32.
+# powrprof is linked alongside advapi32 for PowerSettingRegisterNotification
+# (the resume re-anchor), matching windows-v2 task 3.4.
 if(WIN32)
   target_link_libraries(synsight PRIVATE iphlpapi mincore advapi32 tdh powrprof)
 endif()
