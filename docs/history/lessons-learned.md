@@ -405,3 +405,19 @@ coverage-level findings, dispositioned:
    same documented drop". Disposition: **accepted/deferred** — the kernel
    supplies `UserDataLength`, making the drop effectively unreachable; no
    counter added, recorded here.
+
+The final control-pass reviewer (run after archive) found three pre-existing
+cosmetic residuals, all **deferred** (the windows-v1 precedent: at archive
+time a fix-run for cross-reference typos in role-owned files is
+disproportionate — recorded here so a future touch-up can apply them):
+
+- `src/windows10/etw_process_cache.hpp:29-31` — the sibling of the fixed
+  `.cpp` comment still says W is "to be replaced by the measured skew at
+  slice 4, Decision 4/6 — PROVISIONAL". The `.cpp` twin was fixed (finding
+  1); the `.hpp` is left as-is, per the no-code-edit boundary the owner
+  reaffirmed at push time.
+- Unqualified "design.md Decision 7" refs in `clock_win32.cpp:8`,
+  `iphlp_transport.cpp:8`, `iphlp_transport.hpp:12` (plus "Decision 5" in
+  clock_win32) — correct pointers to windows-v1 §7 (Build) / §5 (clock), but
+  left unqualified while `windows10_backend.{hpp,cpp}` carry the
+  "windows-v1" qualifier.
