@@ -9,7 +9,9 @@ attempt, its successful establishment, and its close.
 ### Requirement: TCP connect lifecycle events
 A running monitor SHALL report, for each TCP connection it observes, an outbound
 connection attempt, a successful establishment, and a close, in that order, each
-carrying the connection identity and the owning process.
+carrying the connection identity and the owning process. The attempt phase is
+Linux-only: on Windows the stream has no attempt phase (windows-v2 design.md
+Decision 2, Variant A) — it reports established and close only.
 
 #### Scenario: Attempt then establishment then close
 - **WHEN** a process opens a TCP connection and later closes it while a monitor is running
