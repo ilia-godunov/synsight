@@ -33,11 +33,14 @@
 # is not reported. .git/ is never scanned because only `git ls-files`
 # output is walked.
 #
-#   openspec/changes/windows-v2/reference/  ETW ground-truth reference
-#     data (manifest XML, TDH schema dump, raw UserData hex fixtures).
-#     Long CamelCase ETW manifest symbol identifiers trip the high-entropy
-#     rule; they are provider symbol names, not secrets. The trade-off is
-#     explicit: a real secret committed under these paths is not reported.
+#   */reference/  ETW ground-truth reference data (manifest XML, TDH
+#     schema dump, raw UserData hex fixtures) — matched by the `reference/`
+#     path component wherever it sits (live under
+#     openspec/changes/<name>/reference/, archived under
+#     openspec/changes/archive/<date>-<name>/reference/). Long CamelCase
+#     ETW manifest symbol identifiers trip the high-entropy rule; they are
+#     provider symbol names, not secrets. The trade-off is explicit: a
+#     real secret committed under a `reference/` directory is not reported.
 #
 # Dependencies: POSIX sh, git, awk, mktemp. Nothing else.
 
@@ -79,18 +82,19 @@ esac
 # ---- allowlist ----------------------------------------------------------
 # One source of truth, used by both the shell allowed() below (file mode)
 # and the diff extraction awk (diff modes), via the ALLOW_* variables.
-# Entries are repo-relative. Only the scanner and its self-test (exact
-# entries) and the ETW reference directory (a prefix entry, matching the
-# directory with its trailing slash) are excluded: the first two contain
-# the detector's pattern literals and the fake test key, so scanned as-is
-# they flag their own source; the reference directory holds ETW
-# ground-truth data (manifest XML, TDH schema dump, raw UserData hex
-# fixtures) whose long CamelCase ETW manifest symbol identifiers trip the
-# high-entropy rule but are symbol names, not secrets. The trade-off is
-# explicit — a real secret committed under these paths is not reported.
+# Entries are repo-relative. The scanner and its self-test (exact entries)
+# are excluded because they contain the detector's pattern literals and the
+# fake test key, so scanned as-is they flag their own source. Any path
+# carrying a `reference/` component is also excluded — that is the
+# established convention for ETW ground-truth / source-material
+# directories, whose long CamelCase ETW manifest symbol identifiers trip
+# the high-entropy rule but are symbol names, not secrets. The component
+# match (not a fixed path) covers them both live and archived, so the
+# archive move no longer breaks the allowlist. The trade-off is explicit —
+# a real secret committed under a `reference/` directory is not reported.
 # Everything else is scanned, docs/ included: a stale key pasted into
 # documentation must be caught like any other.
-ALLOW_PREFIX='openspec/changes/windows-v2/reference/'
+ALLOW_PREFIX=''
 ALLOW_EXACT='scripts/check-secrets.sh tests/scripts/check-secrets.sh'
 
 allowed() {
@@ -101,6 +105,7 @@ allowed() {
     for w in $ALLOW_PREFIX; do
         case $1 in "$w"*) return 0 ;; esac
     done
+    case $1 in *"/reference/"*) return 0 ;; esac
     return 1
 }
 
@@ -278,6 +283,7 @@ function excluded(p,    n, f, i) {
     for (i = 1; i <= n; i++) if (p == f[i]) return 1
     n = split(prefix, f, " ")
     for (i = 1; i <= n; i++) if (index(p, f[i]) == 1) return 1
+    if (index(p, "/reference/") > 0) return 1
     return 0
 }
 
