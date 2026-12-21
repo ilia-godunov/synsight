@@ -14,11 +14,17 @@ authoritative documents are `SPEC.md`, the openspec specs, and the ADRs.
 | [`2026-12-14-session-handoff.md`](2026-12-14-session-handoff.md) | First handoff (model switch), with the task list and environment facts. |
 | [`2026-12-14-session-handoff-2.md`](2026-12-14-session-handoff-2.md) | Second handoff (poc-v1 state at close: slices 1–4 done, 5 next). |
 | [`2026-12-15-session-handoff.md`](2026-12-15-session-handoff.md) | Third handoff (poc-v1 done end-to-end; Windows backend planning). |
+| [`2026-12-16-session-handoff.md`](2026-12-16-session-handoff.md) | Fourth handoff (windows-v1 closed; live verification of the Windows snapshot backend). |
+| [`2026-12-17-session-handoff.md`](2026-12-17-session-handoff.md) | windows-v2 ready to build, implementer-flash experiment pending. |
+| [`2026-12-17-session-handoff-2.md`](2026-12-17-session-handoff-2.md) | windows-v2 mid-4.3, TDH-plan rewrite pending. |
+| [`2026-12-21-session-handoff.md`](2026-12-21-session-handoff.md) | windows-v2 closed, `v0.3.0` published, archive gate queued. |
+| [`2026-12-21-session-handoff-2.md`](2026-12-21-session-handoff-2.md) | windows-v2 + spike archived, CI green. |
+| [`2026-12-21-variant-b-rejected.md`](2026-12-21-variant-b-rejected.md) | Variant B rejected (owner decision) — the Windows stream stays on Variant A. |
 | [`lessons-learned.md`](lessons-learned.md) | Process problems observed during the build, each with what it cost and where it stands. |
 
 ## The timeline
 
-All dates 2026-12-14 through 2026-12-16. Commits are the durable trace; this is
+All dates 2026-12-14 through 2026-12-21. Commits are the durable trace; this is
 the readable shape.
 
 1. **Inception** — two input documents ([`synsight_architecture_review.md`](../source/synsight_architecture_review.md),
@@ -137,6 +143,49 @@ the readable shape.
     `synsight_cli_proposal.md`) were recovered from the session history and
     committed verbatim under `docs/source/` as frozen design input, closing the
     "customer document lived only in the cache" gap.
+26. **Attribution spike experiments → GO** (`d70bf10`..`3d6770e`) — four live
+    ETW experiments on Win10 22H2: privilege floor (unelevated fails, minimum
+    is Administrator), payload PID present and correct, PID on every lifecycle
+    phase, temporal join (100% Start+Stop pairs, no loss, `ProcessSequenceNumber`
+    found), and bit-identical `(PID, CreateTime)` snapshot/ETW convergence. The
+    findings record returned outcome 1 — **windows-v2 GO**.
+27. **Implementer lane experiment** (`3904dd2`, `1750723`) — implementer moved
+    pro→flash as a pending owner experiment.
+28. **windows-v2 opened** (`02d9e9f`, `6025837`) — proposal, delta specs and
+    `design.md` for the ETW event-stream backend; five-slice `tasks.md`.
+29. **windows-v2 slices 1–3** (`127b91c`, `17f4872`, `ca602f2`) — ETW payload
+    decoders + QPC clock conversion; connection state machine + process cache +
+    attribution (the close-never-dropped fallback became normative in
+    `tcp-events`); ETW consumer + backend stream + housekeeping. MSVC
+    `SystemProcessInformation` seed fix (`1748d11`).
+30. **slice 4 phase 1** (`372ca6b`, `80358f2`) — un-refuse `monitor`/`sync` on
+    Windows, docs; the `runas` best-effort smoke warns-and-skips instead of
+    throwing.
+31. **TDH-plan rewrite — Decisions 3/4** (`5b6f06f`..`eb69fb8`) — the
+    live-captured opcode map, the Kernel-Network reference manifest and the TDH
+    schema dump falsified the fixed-offset decoders: `ProcessSequenceNumber` is
+    version-dependent (key falls back to `(PID, CreateTime)`) and `ImageName` is
+    typed per event. Decoders rebuilt on TDH plans. `implementer-lite` removed
+    (`fd0ad1a`); `Reconnect` (16) pinned as a real SYN-retransmit, not loopback.
+32. **Variant A — Decision 2 rewritten** (`6932153`, `6a5d962`) — the stream is
+    established-outbound: `12/28`→Established, `13/29`→Close, attempt tier
+    removed. Owner-confirmed via live re-verify plus socket-outlives-process
+    evidence; 4.3/4.4 ticked (`a9d08e8`, `8b5156e`, `3d7ca95`).
+33. **Release v0.3.0** (`d92f2d9`, `bf413b3`) — version bump, Windows stream
+    live-verified, pre-release published.
+34. **Decision 6 containment measurement** (`b0f047e`) — live-bridge run on the
+    owner's Win10 22H2: 400/400 events attributed, 100% containment-join, zero
+    false attribution; the provisional `W = 15 s` retained.
+35. **Archive gate + archival ×2** (`eb6c9fa`, `6fe6569`, `b4c930c`, `34afe0c`) —
+    reviewer findings dispositioned; SS-14 no longer Linux-only; windows-v2
+    archived (cli + tcp-events requirements promoted to `openspec/specs/`) and
+    the spike archived (`skip_specs`, 5 unticked tasks as the honest signal).
+36. **Post-archive CI fix + handoff** (`6be25fa`, `51ab46e`, `7d1ebc3`) — the
+    secrets allowlist matches `reference/` by path component (archiving had moved
+    the manifest); the attempt phase qualified Linux-only in `tcp-events`.
+37. **Variant B rejected** (`2251e3c`) — owner decision: disproportionate work
+    for an unclear benefit. The Windows stream stays on Variant A; the attempt
+    phase remains Linux-only.
 
 ## Where the live documents are
 
