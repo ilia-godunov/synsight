@@ -57,7 +57,8 @@ the archive gate and the archival itself. The whole arc:
   `ilammy/msvc-dev-cmd@v1`) — non-blocking warning, not a failure. Future
   action if the actions stop working.
 - **Variant B** (hybrid `Microsoft-Windows-TCPIP` for SYN_SENT + failed
-  attempts) — still a deferred owner decision (see prior handoff).
+  attempts) — **rejected 2026-12-21** (disproportionate work for unclear
+  benefit); see `2026-12-21-variant-b-rejected.md`.
 
 ## Standing rules that matter for continuation
 
