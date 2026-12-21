@@ -1,6 +1,6 @@
 # SynSight
 
-![status: initial testing passed](https://img.shields.io/badge/status-initial%20testing%20passed-brightgreen)
+![status: beta (v0.3.0)](https://img.shields.io/badge/status-beta%20(v0.3.0)-yellow)
 ![CI](https://github.com/ilia-godunov/synsight/actions/workflows/ci.yml/badge.svg)
 
 `libsynsight` is a C++20 static library that reports the network connections and
@@ -12,8 +12,13 @@ Windows 10 1809+ / Server 2019+ (build 17763) carries the point-in-time snapshot
 IP Helper API plus the `windows-v2` ETW event stream for elevated processes:
 `check` and `snapshot` work at either elevation, an elevated `monitor` or
 `sync` runs the stream, and an unelevated `monitor` / `sync` exits 3 with a
-stderr diagnostic naming the stream absence. The stream is live-verified
-(windows-v2 tasks 4.3/4.4). See
+stderr diagnostic (`InsufficientPrivileges` — the event stream is unavailable
+without an elevated (Administrator) token) naming the elevation requirement
+(`windows-v2` design.md Decision 5). The stream is live-verified
+(windows-v2 tasks 4.3/4.4). There is no attempt phase on Windows — Variant A
+opens the lifecycle at the post-handshake established event, so the stream
+reports established and close only, a strict subset of Linux (`windows-v2`
+design.md Decision 2). See
 [`docs/adr/0018-windows10-backend.md`](docs/adr/0018-windows10-backend.md) and
 [`docs/building.md`](docs/building.md) §7.
 
@@ -59,6 +64,8 @@ sudo apt install libbpf1
 # download synsight-cli from https://github.com/ilia-godunov/synsight/releases
 ./synsight-cli --version
 ```
+
+Windows: the release page also carries the Windows binaries (`synsight-cli.exe`, `synsight.lib`); download them and follow `docs/quickstart.md` Scenario 3.
 
 `check` and `snapshot` run unprivileged; `monitor`/`sync` need the capability
 set applied locally (see `docs/building.md` §5). For any other distro or glibc,
