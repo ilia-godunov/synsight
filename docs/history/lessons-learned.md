@@ -421,3 +421,33 @@ disproportionate — recorded here so a future touch-up can apply them):
   clock_win32) — correct pointers to windows-v1 §7 (Build) / §5 (clock), but
   left unqualified while `windows10_backend.{hpp,cpp}` carry the
   "windows-v1" qualifier.
+
+### 2026-12-21 — "stream absence" diagnostic wording drift, deferred
+
+The README/quickstart touch-up runs corrected the unelevated `monitor`/`sync`
+diagnostic from "naming the stream absence" to "naming the elevation
+requirement" (windows-v2 Decision 5: `InsufficientPrivileges — the event
+stream is unavailable without an elevated (Administrator) token`). That
+surface fix left the SAME stale phrase in seven places across four more files,
+and the actual message names BOTH (unavailability *and* elevation), so the
+tree now carries three variants of one phrase. All are wording-only — the
+behaviour is correct everywhere (exit 3, `InsufficientPrivileges`, no session
+left running). The owner chose to **defer** the cleanup (zero user benefit,
+behaviour unchanged; a run touching the normative spec + code + CI for words
+is disproportionate — same rationale as the cosmetic residuals above).
+Recorded here so a future touch-up applies them in one pass:
+
+- **Already accurate** (name both absence and elevation — no change needed):
+  `src/cli/stream_refusal.hpp:11`, `tests/unit/test_windows10_probe.cpp:30`,
+  `docs/building.md:250`.
+- **Inaccurate** (name only "stream absence", dropping the elevation
+  requirement that is Decision 5's point):
+  `openspec/specs/cli/spec.md:46,58` (orchestrator artifact — normative),
+  `docs/building.md:160`, `src/cli.cpp:1658` (CLI help text),
+  `.github/workflows/ci.yml:176,211,344` (throw-message strings; the
+  assertions at those lines only check `$stderr -notmatch 'stream'`, so this
+  is wording, not an assertion mismatch).
+
+The canonical wording for the eventual fix is the one the README/quickstart
+now carry and the message itself uses: the diagnostic names the stream
+unavailability *and* the elevation requirement.
