@@ -122,7 +122,7 @@ design.md Decision 2).
 
 Machine data goes to stdout, diagnostics to stderr; exit 0 is success and
 exit 3 is the unelevated stream refusal (`monitor` / `sync` print a stderr
-diagnostic naming the stream absence). `--duration` takes bare seconds as on
+diagnostic (`InsufficientPrivileges` — the event stream is unavailable without an elevated (Administrator) token) naming the elevation requirement). `--duration` takes bare seconds as on
 Linux, and `sync` takes `--window N` the same way. Windows elevation grants
 the whole process an Administrator token — there is no Linux-style per-binary
 capability set.
