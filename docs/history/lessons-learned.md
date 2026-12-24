@@ -475,8 +475,10 @@ transcripts and a live API probe:
    **flash** lane — proven by a throughput fingerprint: `claude-fable-5-2`
    ≈ 223–258 tok/s, `deepseek-flash` ≈ 237 tok/s, `deepseek-v4-pro` ≈ 62 tok/s
    (same 800-token generation, ~4× gap). So the "fable" calls burned tokens at
-   the flash lane, not pro; the cost impact is negligible (~$0.94 at flash
-   rates, which is the correct pricing).
+   the flash lane, not pro; the cost impact is negligible (~$0.24 at flash
+   rates, which is the correct pricing; earlier transcript sums overstated
+   this because they counted duplicate assistant records — see the
+   transcript-dedup lesson below).
 
 Lesson: **an explicit `model:` in a delegation overrides the role frontmatter's
 lane, and an unmapped alias silently defeats the haiku→flash mapping.** The
@@ -487,3 +489,31 @@ export) is the only ground truth. Two cheap fixes, not yet applied: map
 so even an explicit "fable" lands on the intended lane, and have the
 orchestrator's briefs state the lane boundary explicitly ("the lead must not
 inject a model alias"). Status: recorded; fixes deferred pending owner's call.
+
+### 2026-12-24 — Claude Code transcripts duplicate every assistant record; dedup by `message.id` before summing usage
+
+While reconciling transcript-level cost against the DeepSeek portal, the
+transcript sum came out ~3× too high (run-lead alone "375M tokens" vs the
+portal's full-period figure). Root cause: every assistant record in
+`~/.claude/projects/**/*.jsonl` is written **2–3 times under the same
+`message.id`** with different millisecond `timestamp` values (an identical
+`input_tokens`/`cache_read_input_tokens`/`output_tokens` block repeated, the
+timestamps advancing by ~0.2–0.6s). Deduplicating by `(message.id, timestamp)`
+misses these; **dedup by `message.id` alone** collapses them correctly (7 111
+raw records → 2 582 unique on the pro run-lead stream). The correct way to
+sum: keep the first occurrence of each `message.id`, discard the rest.
+
+Consequences of the over-count, now corrected:
+- run-lead (pro) cost ≈ **$15.07**, not the earlier $45.37; whole Claude Code
+  spend ≈ **$18.28**, not $56.96.
+- The dashboard-vs-transcript "contradiction" (run-lead alone bigger than the
+  whole portal) was an accounting bug, not a real mismatch. With the dedup the
+  numbers reconcile to within ~7% of the portal (~$44.8 estimate vs $48.36
+  billed), the residual explained by peak/off-peak pricing and Hermes's
+  estimated (not actual) cost column.
+
+Lesson: **never sum `usage` fields from Claude Code jsonl without deduping on
+`message.id`.** `cache_read_input_tokens` is per-request (it grows
+monotonically within a session only because the context grows), but the
+duplicate records make any naive `sum()` triple-count. A "session too big to
+be true" number is the tell.
