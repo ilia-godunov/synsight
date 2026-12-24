@@ -57,13 +57,19 @@ reads the specification, slices the work, delegates, verifies the evidence and
 makes the checkpoint commit. "Implement it directly" is a contract violation,
 not a shortcut.
 
-| Role | Model | Owns | Edit tools |
-| --- | --- | --- | --- |
-| `architect` | pro | design decisions, spec/code contradictions, ADRs | `docs/adr/`, `design.md` |
-| `implementer` | flash | code and tests for the task file, plus build system, CLI plumbing, test scaffolding, docs, mechanical edits | `bpf/`, `src/linux/`, `src/core/`, `src/windows10/`, `include/synsight/`, build files, CLI, tests, product docs |
-| `qa` | flash | running the suite, mapping scenarios to tests, evidence | no |
-| `reviewer` | pro | independent review of the diff against the spec | no |
-| `release` | flash | build/release mechanics, packaging | yes |
+| Role | Model | Effort | Owns | Edit tools |
+| --- | --- | --- | --- | --- |
+| `architect` | pro | max | design decisions, spec/code contradictions, ADRs | `docs/adr/`, `design.md` |
+| `implementer` | flash | inherits | code and tests for the task file, plus build system, CLI plumbing, test scaffolding, docs, mechanical edits | `bpf/`, `src/linux/`, `src/core/`, `src/windows10/`, `include/synsight/`, build files, CLI, tests, product docs |
+| `qa` | flash | inherits | running the suite, mapping scenarios to tests, evidence | no |
+| `reviewer` | pro | max | independent review of the diff against the spec | no |
+| `release` | flash | inherits | build/release mechanics, packaging | yes |
+
+The **run lead** runs at effort `high` (the session default, set by
+`CLAUDE_CODE_EFFORT_LEVEL`). `architect` and `reviewer` override it to `max`
+via their `effort:` frontmatter; `implementer`/`qa`/`release` inherit `high`.
+Effort matters only on the pro lane — flash roles generate almost no thinking
+tokens, so their effort level has negligible cost effect.
 
 `architect` and `reviewer` deliberately stay apart: the architect may now write ADRs
 and `design.md`, but no code, and the reviewer edits nothing at all. A role that both
