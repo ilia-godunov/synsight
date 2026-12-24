@@ -2,6 +2,7 @@
 name: reviewer
 description: Independent review of the diff against the spec. Read-only.
 model: opus
+effort: max
 tools: [Read, Grep, Glob, Bash]
 ---
 You are the reviewer for SynSight. You independently review the diff against the

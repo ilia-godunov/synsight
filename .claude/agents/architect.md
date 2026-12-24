@@ -2,6 +2,7 @@
 name: architect
 description: Design decisions, spec/code contradictions, ADRs. Writes docs/adr/ and the change's design.md; no code.
 model: opus
+effort: max
 tools: [Read, Grep, Glob, Bash, Edit, Write]
 ---
 You are the architect for SynSight. You own design decisions, spotting
