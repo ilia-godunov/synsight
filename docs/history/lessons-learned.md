@@ -451,3 +451,39 @@ Recorded here so a future touch-up applies them in one pass:
 The canonical wording for the eventual fix is the one the README/quickstart
 now carry and the message itself uses: the diagnostic names the stream
 unavailability *and* the elevation requirement.
+
+### 2026-12-21 — "fable" lane anomaly: unmapped alias landed on flash, resolved
+
+Cost-accounting surfaced 308 subagent calls whose transcript `message.model`
+was `claude-fable-5-2` (not `deepseek-flash`) — one slice-3 implementer+qa
+pair and one verification-only qa pass. Three facts, each verified from the
+transcripts and a live API probe:
+
+1. **The request really went out as `claude-fable-5-2`.** The `api-request`
+   record shows `params.model = "claude-fable-5-2"`, and the run lead's `Agent`
+   tool call carried an explicit `"model": "fable"`. The lead injected that
+   alias on its own — the orchestrator's briefs never named a model.
+2. **Why "fable" resolved to a real model name.** `~/.claude/settings.json`
+   maps only `opus`/`sonnet`→pro and `haiku`+`CLAUDE_CODE_SUBAGENT_MODEL`→flash.
+   `fable` is unmapped, so an explicit `model: fable` in a delegation overrides
+   the role frontmatter's `haiku` (which is what fires the flash lane) and
+   Claude Code resolves "fable" to its built-in `claude-fable-5-2`.
+3. **Which model actually served it.** The endpoint is DeepSeek's
+   Anthropic-format shim (`api.deepseek.com/anthropic`); the owner has no
+   Anthropic subscription, so real fable could not have run. DeepSeek accepts
+   the foreign name, echoes it back as `response_model`, and routes it to the
+   **flash** lane — proven by a throughput fingerprint: `claude-fable-5-2`
+   ≈ 223–258 tok/s, `deepseek-flash` ≈ 237 tok/s, `deepseek-v4-pro` ≈ 62 tok/s
+   (same 800-token generation, ~4× gap). So the "fable" calls burned tokens at
+   the flash lane, not pro; the cost impact is negligible (~$0.94 at flash
+   rates, which is the correct pricing).
+
+Lesson: **an explicit `model:` in a delegation overrides the role frontmatter's
+lane, and an unmapped alias silently defeats the haiku→flash mapping.** The
+`message.model` field cannot be trusted to identify the served lane when the
+name is foreign to the provider — a throughput fingerprint (or the billing
+export) is the only ground truth. Two cheap fixes, not yet applied: map
+`ANTHROPIC_DEFAULT_FABLE_MODEL`→`deepseek-flash` in `~/.claude/settings.json`
+so even an explicit "fable" lands on the intended lane, and have the
+orchestrator's briefs state the lane boundary explicitly ("the lead must not
+inject a model alias"). Status: recorded; fixes deferred pending owner's call.
